@@ -2,6 +2,7 @@ import pdfMake from "pdfmake/build/pdfmake";
 import * as pdfFonts from "pdfmake/build/vfs_fonts";
 import * as XLSX from "xlsx";
 import { maskAssignedName } from "$lib/utils/maskUser";
+import { orderCategoryLabel } from "$lib/utils/orderCategory";
 
 function formatDateIST(date) {
   return new Date(date).toLocaleString("en-GB", {
@@ -53,7 +54,7 @@ export function generatePdfFromList(orders, filters, currentUser) {
         String(order?.id ?? ""),
         order?.financialYear && order?.pId ? `${order.financialYear}/${order.pId}` : "",
         order?.title || "",
-        order?.category || "",
+        orderCategoryLabel(order) || "",
         order?.status || "",
         assignedUsers || "",
         order?.description || "",
@@ -109,7 +110,7 @@ export function generateExcelFromList(orders, filters, currentUser) {
       UniqueId: `${order?.financialYear}/${order?.pId}`,
       InqCode: order?.inqCode ?? "",
       Title: order?.title,
-      Category: order?.category,
+      Category: orderCategoryLabel(order),
       Status: order?.status,
       AssignedUsers: assignedUsers,
       Description: order?.description,

@@ -13,6 +13,7 @@
     maskAuthorName,
   } from "$lib/utils/maskUser";
   import { convertDate, normalizeTypes } from "$lib/features/orders/detail/utils/index.js";
+  import { orderCategoryLabel, orderAttributeRows } from "$lib/utils/orderCategory";
 
   /** @type {boolean} */
   export let open = false;
@@ -326,9 +327,12 @@
       <div class="oq-section">
         <div class="oq-badges">
           <span class="badge {statusCls}">{statusLabel}</span>
-          {#if order.category}
-            <span class="badge bg-light text-dark border">{order.category}</span>
+          {#if orderCategoryLabel(order)}
+            <span class="badge bg-light text-dark border">{orderCategoryLabel(order)}</span>
           {/if}
+          {#each orderAttributeRows(order) as attr}
+            <span class="badge bg-light text-dark border">{attr.attributeName}: {attr.value}</span>
+          {/each}
           {#if order.source}
             <span class="badge bg-light text-dark border">{order.source === "old_import" ? "Old Import" : order.source}</span>
           {/if}

@@ -1,6 +1,7 @@
 <script>
   import TypeableSelect from "$lib/components/TypeableSelect.svelte";
   import QuillEditor from "$lib/components/QuillEditor.svelte";
+  import OrderCategoryFields from "$lib/components/OrderCategoryFields.svelte";
 
   export let order;
   export let categories = [];
@@ -9,6 +10,9 @@
   // Two-way bindings for form fields
   export let title = "";
   export let category = "";
+  export let categoryId = null;
+  export let categoryPath = "";
+  export let attributeValues = [];
   export let orderDate = null;
   export let startDate = null;
   export let deadlineDate = null;
@@ -48,16 +52,15 @@
             <ul class="text-danger mt-1 text-xs capitalize"><li>{formErrors.title[0]}</li></ul>
           {/if}
         </div>
-        <div>
-          <label class="form-label" for="editCategory">Category</label>
-          {#key categories.length}
-            <TypeableSelect id="editCategory" options={categories} grouped={true}
-              value={category != "" ? category : null} placeholder="Select Category"
-              on:change={(e) => (category = e.detail)} />
-          {/key}
-          {#if formErrors.category}
-            <ul class="text-danger mt-1 text-xs capitalize"><li>{formErrors.category[0]}</li></ul>
-          {/if}
+        <div class="col-span-2">
+          <OrderCategoryFields
+            idPrefix="edit-order"
+            bind:categoryId
+            bind:category
+            bind:categoryPath
+            bind:attributeValues
+            {formErrors}
+          />
         </div>
         <div>
           <label class="form-label" for="editWorkOrderNumber">Work Order Number</label>

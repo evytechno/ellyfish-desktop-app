@@ -164,6 +164,13 @@
           module: "category",
         },
         {
+          href: "/admin/attribute",
+          label: "Attributes",
+          hint: "Size, type, and other category attributes",
+          icon: "ti ti-list-details",
+          module: "category",
+        },
+        {
           href: "/admin/setting",
           label: "Settings",
           hint: "System settings",

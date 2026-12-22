@@ -6,6 +6,7 @@ export const API_ROUTES = {
   USER: `users`,
   COMPANY: `companies`,
   CATEGORY: `categories`,
+  ATTRIBUTE: `attributes`,
   SETTING: `settings`,
   ORDER: `orders`,
   ORDER_ATTACHMENT: `orderattachments`,

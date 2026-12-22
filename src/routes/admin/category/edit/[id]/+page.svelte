@@ -8,12 +8,20 @@
   import Swal from "sweetalert2";
   import Loader from "$lib/components/Loader.svelte";
   import { checkAuth } from "$lib/utils/auth";
+  import {
+    flattenCategoryTree,
+    findCategoryInTree,
+    collectDescendantIds,
+  } from "$lib/utils/categoryTree";
   let loadingData = true;
 
   let name = "";
   let description = "";
   let parentId = null;
   let parentCategories = [];
+  let attributes = [];
+  let attributeIds = [];
+  let inheritedAttributes = [];
 
   let loading = false;
   let errorMessage = "";
@@ -39,16 +47,26 @@
       return;
     }
     try {
-      const [categoryData, allData] = await Promise.all([
+      const [categoryData, allData, attributeData, categoryAttributes] = await Promise.all([
         authApiFetch(`${API_ROUTES.CATEGORY}/${categoryId}`),
         authApiFetch(API_ROUTES.CATEGORY + "/all"),
+        authApiFetch(API_ROUTES.ATTRIBUTE + "/all"),
+        authApiFetch(`${API_ROUTES.ATTRIBUTE}/by-category/${categoryId}`),
       ]);
 
       name = categoryData.name;
       description = categoryData.description || "";
       parentId = categoryData.parentId ?? null;
-      // Exclude the current category from parent options to prevent self-reference
-      parentCategories = allData.filter((c) => c.id !== Number(categoryId));
+      const tree = Array.isArray(allData) ? allData : [];
+      const currentNode = findCategoryInTree(tree, categoryId);
+      const excludeIds = new Set([
+        Number(categoryId),
+        ...collectDescendantIds(currentNode),
+      ]);
+      parentCategories = flattenCategoryTree(tree, 0, excludeIds);
+      attributes = Array.isArray(attributeData) ? attributeData : [];
+      attributeIds = (categoryAttributes?.assignedAttributeIds || []).map(Number);
+      inheritedAttributes = (categoryAttributes?.attributes || []).filter((item) => item.inherited);
     } catch (error) {
       errorMessage = "Failed to load category data.";
     } finally {
@@ -75,6 +93,11 @@
       const data = await authApiFetch(`${API_ROUTES.CATEGORY}/${categoryId}`, {
         method: "PUT",
         data: categoryPayload,
+      });
+
+      await authApiFetch(`${API_ROUTES.ATTRIBUTE}/category/${categoryId}`, {
+        method: "PUT",
+        data: { attributeIds },
       });
 
       name = "";
@@ -155,11 +178,12 @@
                 id="parentId"
                 bind:value={parentId}
               >
-                <option value={null}>— None (Top Level) —</option>
+                <option value={null}>— None (Main category) —</option>
                 {#each parentCategories as cat}
-                  <option value={cat.id}>{cat.name}</option>
+                  <option value={cat.id}>{cat.label}</option>
                 {/each}
               </select>
+              <small class="text-muted">A category cannot be placed under itself or under one of its own children.</small>
             </div>
 
             <div class="col-span-1">
@@ -172,6 +196,38 @@
                 id="description"
               />
             </div>
+          </div>
+
+          <div class="mt-3">
+            <label class="form-label">Attributes for this category</label>
+            <p class="text-muted mb-2">Attributes are used according to this category. Sub categories also inherit parent attributes.</p>
+            {#if inheritedAttributes.length}
+              <div class="alert alert-light border mb-2">
+                Inherited from parent:
+                {inheritedAttributes.map((item) => item.name).join(", ")}
+              </div>
+            {/if}
+            {#if attributes.length}
+              <div class="border rounded p-3" style="max-height: 220px; overflow:auto;">
+                {#each attributes as attr}
+                  <label class="d-flex align-items-center gap-2 mb-1">
+                    <input
+                      type="checkbox"
+                      checked={attributeIds.includes(Number(attr.id))}
+                      on:change={() => {
+                        const id = Number(attr.id);
+                        attributeIds = attributeIds.includes(id)
+                          ? attributeIds.filter((item) => item !== id)
+                          : [...attributeIds, id];
+                      }}
+                    />
+                    <span>{attr.name}{#if attr.values?.length} ({attr.values.join(", ")}){/if}</span>
+                  </label>
+                {/each}
+              </div>
+            {:else}
+              <p class="mb-0 text-muted">No attributes yet. Create them first in Attributes.</p>
+            {/if}
           </div>
 
           <div class="flex justify-end mt-4">

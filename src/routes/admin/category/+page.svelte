@@ -7,6 +7,7 @@
   import { errorHandle } from "$lib/utils/errorHandle";
   import Loader from "$lib/components/Loader.svelte";
   import { checkAuth } from "$lib/utils/auth";
+  import { categoryLevelLabel } from "$lib/utils/categoryTree";
   import { onMount } from "svelte";
   let loadingData = true;
 
@@ -66,9 +67,19 @@
       },
     },
     {
+      key: "level",
+      label: "Level",
+      render: (val, row) => categoryLevelLabel(row.level),
+    },
+    {
       key: "parent",
       label: "Parent",
       render: (val, row) => row.parent?.name || "—",
+    },
+    {
+      key: "path",
+      label: "Path",
+      render: (val, row) => row.path || row.name || "—",
     },
     {
       key: "createdAt",

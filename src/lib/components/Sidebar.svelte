@@ -24,6 +24,7 @@
 
   const COMMON_PATHS = [
     "/admin/category",
+    "/admin/attribute",
     "/admin/company",
     "/admin/user",
     "/admin/app-user",
@@ -745,7 +746,7 @@
                     </ul>
                   </li>
                   {#if currentUser?.role === "master" || currentUser?.role === "admin"}
-                    {#if currentUser?.role === "master" || canAccess('reports', 'view', currentUser) || canAccess('pi_sales', 'view', currentUser)}
+                    {#if currentUser?.role === "master" || currentUser?.role === "admin" || canAccess('reports', 'view', currentUser) || canAccess('pi_sales', 'view', currentUser)}
                     <li class="menu-title"><span>REPORTS</span></li>
                     <li>
                       <ul>
@@ -769,6 +770,14 @@
                           </a>
                         </li>
                         {/if}
+                        <li class:active={currentPath.startsWith("/admin/reports/category-sales")}>
+                          <a
+                            href="/admin/reports/category-sales"
+                            class:active={currentPath.startsWith("/admin/reports/category-sales")}
+                          >
+                            <i class="ti ti-category"></i><span>Category Sales</span>
+                          </a>
+                        </li>
                       </ul>
                     </li>
                     {/if}
@@ -804,6 +813,22 @@
                                 )}
                               >
                                 <i class="ti ti-category"></i><span>Category</span>
+                              </a>
+                            </li>
+                            {/if}
+                            {#if canAccess('category', 'view', currentUser)}
+                            <li
+                              class:active={currentPath.startsWith(
+                                "/admin/attribute",
+                              )}
+                            >
+                              <a
+                                href="/admin/attribute"
+                                class:active={currentPath.startsWith(
+                                  "/admin/attribute",
+                                )}
+                              >
+                                <i class="ti ti-list-details"></i><span>Attributes</span>
                               </a>
                             </li>
                             {/if}

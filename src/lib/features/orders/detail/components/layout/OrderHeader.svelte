@@ -1,5 +1,6 @@
 <script>
   import { statusNamesStore } from "$lib/stores/statusNames";
+  import { orderCategoryLabel, orderAttributeRows } from "$lib/utils/orderCategory";
 
   export let order;
   export let statuses = [];
@@ -107,11 +108,16 @@
                 {order.sampleCode}
               </span>
             {/if}
-            {#if order?.category}
+            {#if orderCategoryLabel(order)}
               <span class="order-header-chip">
-                <i class="ti ti-layout-grid"></i>{order.category}
+                <i class="ti ti-layout-grid"></i>{orderCategoryLabel(order)}
               </span>
             {/if}
+            {#each orderAttributeRows(order) as attr}
+              <span class="order-header-chip">
+                {attr.attributeName}: {attr.value}
+              </span>
+            {/each}
             {#if order?.source === 'old_import'}
               <span style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;background:#e8f4ff;color:#1971c2;border:1px solid #a5d8ff;border-radius:5px;padding:2px 8px;letter-spacing:0.2px;">
                 <i class="ti ti-database-import" style="font-size:12px;"></i>Old Import

@@ -173,6 +173,22 @@
     return "₹" + Number(val).toLocaleString("en-IN", { maximumFractionDigits: 0 });
   }
 
+  function categorySalesHref(categoryName = "") {
+    const q = new URLSearchParams();
+    if (s2Filter && s2Filter !== "all") q.set("filter", s2Filter);
+    if (s2CustomStart) q.set("start", s2CustomStart);
+    if (s2CustomEnd) q.set("end", s2CustomEnd);
+    if (s2Status) q.set("status", s2Status);
+    if (s2SubRole) q.set("subRole", s2SubRole);
+    if (s2ByUserId) q.set("byUserId", s2ByUserId);
+    if (categoryName) {
+      q.set("category", categoryName);
+      if (categoryName !== "(No Category)") q.set("mainCategory", categoryName.split(" > ")[0]);
+    }
+    const next = q.toString();
+    return `/admin/reports/category-sales${next ? `?${next}` : ""}`;
+  }
+
   function isStale(order) {
     const acts = order.orderActivities ?? [];
     if (!acts.length) return true;
@@ -513,6 +529,9 @@
               <option value="">All Statuses</option>
               {#each STATUSES as st}<option value={st}>{statusLabel(st)}</option>{/each}
             </select>
+            <a class="db-refresh-btn" title="Open full page" href={categorySalesHref()}>
+              <i class="ti ti-external-link"></i>
+            </a>
             <button type="button" class="db-refresh-btn" title="Refresh" on:click={fetchS2} disabled={s2Loading}>
               <i class="ti ti-refresh" class:spin={s2Loading}></i>
             </button>
@@ -563,7 +582,9 @@
                 {#each s2Data as row}
                   {@const pct = s2TotalOrders > 0 ? Math.round((row.orderCount / s2TotalOrders) * 100) : 0}
                   <tr>
-                    <td class="fw-medium">{row.category}</td>
+                    <td class="fw-medium">
+                      <a class="text-decoration-none text-dark" href={categorySalesHref(row.category)}>{row.category}</a>
+                    </td>
                     <td class="text-center">
                       <span class="db-badge db-badge--green">{row.orderCount}</span>
                     </td>
@@ -776,7 +797,7 @@
             <span class="db-chip-lbl">Deal Lost</span>
           </div>
         </div>
-        <div class="db-card-body" style="overflow-x:auto;" class:db-card-body--refreshing={s5Loading && s5Data.length > 0}>
+        <div class="db-card-body" class:db-card-body--refreshing={s5Loading && s5Data.length > 0}>
           {#if s5Loading && s5Data.length === 0}
             <table class="db-table" style="min-width:700px;">
               <thead>
@@ -985,19 +1006,18 @@
               </tbody>
             </table>
           </div>
-          <!-- Pagination -->
-          {#if s4TotalPages > 1}
-            <div class="db-pagination">
-              <span class="text-muted small">{s4Total} orders</span>
-              <div class="d-flex gap-1 align-items-center">
-                <button class="db-page-btn" disabled={s4Page <= 1} on:click={() => s4Page--}>‹</button>
-                <span class="db-page-info">{s4Page} / {s4TotalPages}</span>
-                <button class="db-page-btn" disabled={s4Page >= s4TotalPages} on:click={() => s4Page++}>›</button>
-              </div>
-            </div>
-          {/if}
         {/if}
       </div>
+      {#if s4Data.length > 0 && s4TotalPages > 1}
+        <div class="db-pagination">
+          <span class="text-muted small">{s4Total} orders</span>
+          <div class="d-flex gap-1 align-items-center">
+            <button class="db-page-btn" disabled={s4Page <= 1} on:click={() => s4Page--}>‹</button>
+            <span class="db-page-info">{s4Page} / {s4TotalPages}</span>
+            <button class="db-page-btn" disabled={s4Page >= s4TotalPages} on:click={() => s4Page++}>›</button>
+          </div>
+        </div>
+      {/if}
     </div>
 
     </div><!-- /.db-main -->
@@ -1522,6 +1542,9 @@
     flex-direction: column;
     min-height: 0;
   }
+  .db-main .db-card {
+    max-height: min(460px, calc(100vh - 150px));
+  }
   .db-card-head {
     display: flex;
     flex-direction: column;
@@ -1530,6 +1553,7 @@
     padding: 12px 14px;
     border-bottom: 1px solid #f1f3f5;
     background: #fcfcfd;
+    flex-shrink: 0;
   }
   .db-card-title-block {
     display: flex;
@@ -1631,6 +1655,7 @@
     gap: 0;
     border-bottom: 1px solid #f1f3f5;
     background: #fff;
+    flex-shrink: 0;
   }
   .db-chip {
     flex: 1;
@@ -1662,10 +1687,19 @@
   .db-chip--gray  .db-chip-val { color: #343a40; }
 
   /* ── Table ── */
-  .db-card-body { padding: 0; flex: 1; }
+  .db-card-body {
+    padding: 0;
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+  }
+  .db-card-body .table-responsive {
+    overflow: visible;
+  }
   .db-table {
     width: 100%;
-    border-collapse: collapse;
+    border-collapse: separate;
+    border-spacing: 0;
     font-size: 12px;
   }
   .db-table thead tr { background: #f8f9fa; }
@@ -1678,6 +1712,10 @@
     color: #868e96;
     border-bottom: 1px solid #e9ecef;
     white-space: nowrap;
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: #f8f9fa;
   }
   .db-table td {
     padding: 6px 12px;
@@ -1702,6 +1740,9 @@
     border-top: 1px solid #e9ecef;
     background: #f8f9fa;
     font-size: 12px;
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
   }
   .db-row-stale td { background: #fff5f5 !important; }
   .db-row-stale:hover td { background: #ffe3e3 !important; }
@@ -1841,6 +1882,7 @@
     justify-content: space-between;
     padding: 8px 12px;
     border-top: 1px solid #f1f3f5;
+    flex-shrink: 0;
   }
   .db-page-btn {
     width: 26px;

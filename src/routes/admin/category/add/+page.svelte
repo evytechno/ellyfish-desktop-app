@@ -7,12 +7,15 @@
   import Swal from "sweetalert2";
   import Loader from "$lib/components/Loader.svelte";
   import { checkAuth } from "$lib/utils/auth";
+  import { flattenCategoryTree } from "$lib/utils/categoryTree";
   let loadingData = true;
 
   let name = "";
   let description = "";
   let parentId = null;
   let parentCategories = [];
+  let attributes = [];
+  let attributeIds = [];
 
   let loading = false;
   let errorMessage = "";
@@ -38,8 +41,12 @@
     }
 
     try {
-      const data = await authApiFetch(API_ROUTES.CATEGORY + "/all");
-      parentCategories = data;
+      const [data, attributeData] = await Promise.all([
+        authApiFetch(API_ROUTES.CATEGORY + "/all"),
+        authApiFetch(API_ROUTES.ATTRIBUTE + "/all"),
+      ]);
+      parentCategories = flattenCategoryTree(Array.isArray(data) ? data : []);
+      attributes = Array.isArray(attributeData) ? attributeData : [];
     } catch (err) {
     } finally {
       setTimeout(() => {
@@ -66,9 +73,17 @@
         data: categoryPayload,
       });
 
+      if (data?.data?.id) {
+        await authApiFetch(`${API_ROUTES.ATTRIBUTE}/category/${data.data.id}`, {
+          method: "PUT",
+          data: { attributeIds },
+        });
+      }
+
       name = "";
       description = "";
       parentId = null;
+      attributeIds = [];
       formErrors = {};
 
       Swal.fire("Success!", data.message, "success");
@@ -142,11 +157,12 @@
                 id="parentId"
                 bind:value={parentId}
               >
-                <option value={null}>— None (Top Level) —</option>
+                <option value={null}>— None (Main category) —</option>
                 {#each parentCategories as cat}
-                  <option value={cat.id}>{cat.name}</option>
+                  <option value={cat.id}>{cat.label}</option>
                 {/each}
               </select>
+              <small class="text-muted">Choose a main category to add a sub category, or choose a sub category to add size / type.</small>
             </div>
 
             <div class="col-span-1">
@@ -159,6 +175,32 @@
                 id="description"
               />
             </div>
+          </div>
+
+          <div class="mt-3">
+            <label class="form-label">Attributes for this category</label>
+            <p class="text-muted mb-2">Select attributes that belong to this category or sub category. Example: Size, Type, Mesh.</p>
+            {#if attributes.length}
+              <div class="border rounded p-3" style="max-height: 220px; overflow:auto;">
+                {#each attributes as attr}
+                  <label class="d-flex align-items-center gap-2 mb-1">
+                    <input
+                      type="checkbox"
+                      checked={attributeIds.includes(Number(attr.id))}
+                      on:change={() => {
+                        const id = Number(attr.id);
+                        attributeIds = attributeIds.includes(id)
+                          ? attributeIds.filter((item) => item !== id)
+                          : [...attributeIds, id];
+                      }}
+                    />
+                    <span>{attr.name}{#if attr.values?.length} ({attr.values.join(", ")}){/if}</span>
+                  </label>
+                {/each}
+              </div>
+            {:else}
+              <p class="mb-0 text-muted">No attributes yet. Create them first in Attributes.</p>
+            {/if}
           </div>
 
           <div class="flex justify-end mt-4">

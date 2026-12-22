@@ -5,11 +5,13 @@
   import { API_ROUTES } from "$lib/constants/apiRoutes";
   import Loader from "$lib/components/Loader.svelte";
   import { checkAuth } from "$lib/utils/auth";
+  import { categoryLevelLabel } from "$lib/utils/categoryTree";
   import Swal from "sweetalert2";
   let loadingData = true;
 
   let errorMessage = "";
   let category = null;
+  let categoryAttributes = [];
 
   let categoryId;
   $: categoryId = $page.params.id;
@@ -32,8 +34,12 @@
       return;
     }
     try {
-      const data = await authApiFetch(`${API_ROUTES.CATEGORY}/${categoryId}`);
+      const [data, attributeData] = await Promise.all([
+        authApiFetch(`${API_ROUTES.CATEGORY}/${categoryId}`),
+        authApiFetch(`${API_ROUTES.ATTRIBUTE}/by-category/${categoryId}`),
+      ]);
       category = data;
+      categoryAttributes = attributeData?.attributes || [];
     } catch (err) {
       errorMessage = "Failed to load category data.";
     } finally {
@@ -82,6 +88,16 @@
                 <p class="mb-0 fw-semibold fs-5">{category.name}</p>
               </div>
 
+              <div class="mb-3">
+                <span class="text-muted text-xs">Level</span>
+                <p class="mb-0">{categoryLevelLabel(category.level)}</p>
+              </div>
+
+              <div class="mb-3">
+                <span class="text-muted text-xs">Path</span>
+                <p class="mb-0">{category.path || category.name}</p>
+              </div>
+
               {#if category.parent?.name}
                 <div class="mb-3">
                   <span class="text-muted text-xs">Parent Category</span>
@@ -94,9 +110,45 @@
               {:else}
                 <div class="mb-3">
                   <span class="text-muted text-xs">Parent Category</span>
-                  <p class="mb-0 text-muted">Top Level</p>
+                  <p class="mb-0 text-muted">Main category</p>
                 </div>
               {/if}
+
+              <div class="mb-3">
+                <span class="text-muted text-xs">Attributes</span>
+                {#if categoryAttributes.length}
+                  <ul class="mb-0 ps-3">
+                    {#each categoryAttributes as attr}
+                      <li>
+                        <a href="/admin/attribute/{attr.id}" class="text-danger">{attr.name}</a>
+                        {#if attr.values?.length}
+                          <span class="text-muted"> — {attr.values.join(", ")}</span>
+                        {/if}
+                        {#if attr.inherited}
+                          <span class="text-muted"> (from {attr.sourceCategoryName})</span>
+                        {/if}
+                      </li>
+                    {/each}
+                  </ul>
+                {:else}
+                  <p class="mb-0 text-muted">None assigned</p>
+                {/if}
+              </div>
+
+              <div class="mb-3">
+                <span class="text-muted text-xs">Sub categories</span>
+                {#if category.children?.length}
+                  <ul class="mb-0 ps-3">
+                    {#each category.children as child}
+                      <li>
+                        <a href="/admin/category/{child.id}" class="text-danger">{child.name}</a>
+                      </li>
+                    {/each}
+                  </ul>
+                {:else}
+                  <p class="mb-0 text-muted">None</p>
+                {/if}
+              </div>
 
               {#if category.description}
                 <div class="mb-3">

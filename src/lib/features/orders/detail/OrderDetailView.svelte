@@ -37,6 +37,9 @@
     canMutateOrder,
     title,
     category,
+    categoryId,
+    categoryPath,
+    attributeValues,
     orderDate,
     startDate,
     deadlineDate,
@@ -308,6 +311,9 @@
   {handleSubmit}
   bind:title={$title}
   bind:category={$category}
+  bind:categoryId={$categoryId}
+  bind:categoryPath={$categoryPath}
+  bind:attributeValues={$attributeValues}
   bind:orderDate={$orderDate}
   bind:startDate={$startDate}
   bind:deadlineDate={$deadlineDate}

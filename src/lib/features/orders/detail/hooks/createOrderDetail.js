@@ -115,6 +115,9 @@ export function createOrderDetail({ getOrderId }) {
   // ── Edit form ──────────────────────────────────────────────────────────
   const title = writable("");
   const category = writable("");
+  const categoryId = writable(null);
+  const categoryPath = writable("");
+  const attributeValues = writable([]);
   const orderDate = writable(null);
   const startDate = writable(null);
   const deadlineDate = writable(null);
@@ -250,7 +253,16 @@ export function createOrderDetail({ getOrderId }) {
       });
       // populate form fields immediately
       title.set(data?.title);
-      category.set(data?.category);
+      category.set(data?.categoryPath || data?.category || "");
+      categoryId.set(data?.categoryId ?? null);
+      categoryPath.set(data?.categoryPath || data?.category || "");
+      attributeValues.set(
+        (data?.orderAttributes || []).map((row) => ({
+          attributeId: row.attributeId,
+          name: row.attributeName,
+          value: row.value,
+        })),
+      );
       orderDate.set(data?.orderDate ? new Date(data.orderDate).toISOString().substring(0, 10) : "");
       startDate.set(data?.startDate ? new Date(data.startDate).toISOString().substring(0, 10) : "");
       deadlineDate.set(
@@ -311,6 +323,23 @@ export function createOrderDetail({ getOrderId }) {
           next.childOrders = full.childOrders ?? [];
           next.invoices = full.invoices ?? [];
           next.orderLabels = full.orderLabels ?? [];
+          next.orderAttributes = full.orderAttributes ?? next.orderAttributes ?? [];
+          next.categoryId = full.categoryId ?? next.categoryId ?? null;
+          next.categoryPath = full.categoryPath ?? next.categoryPath ?? null;
+          if (full.categoryPath || full.category) {
+            category.set(full.categoryPath || full.category || "");
+            categoryPath.set(full.categoryPath || full.category || "");
+          }
+          if (full.categoryId !== undefined) categoryId.set(full.categoryId ?? null);
+          if (Array.isArray(full.orderAttributes)) {
+            attributeValues.set(
+              full.orderAttributes.map((row) => ({
+                attributeId: row.attributeId,
+                name: row.attributeName,
+                value: row.value,
+              })),
+            );
+          }
         }
         return next;
       });
@@ -389,8 +418,11 @@ export function createOrderDetail({ getOrderId }) {
       workOrderNumber: get(workOrderNumber),
       importStatus: get(importStatus),
     };
-    const cat = get(category);
+    const cat = get(categoryPath) || get(category);
     updatePayload.category = cat || "";
+    updatePayload.categoryId = get(categoryId) || null;
+    updatePayload.categoryPath = cat || "";
+    updatePayload.attributeValues = get(attributeValues) || [];
     const oDate = get(orderDate);
     if (oDate) updatePayload.orderDate = oDate;
     const sDate = get(startDate);
@@ -411,6 +443,16 @@ export function createOrderDetail({ getOrderId }) {
     try {
       const data = await updateOrderApi(o.id, updatePayload);
       order.update((cur) => ({ ...cur, ...data.data }));
+      category.set(data.data?.categoryPath || data.data?.category || "");
+      categoryId.set(data.data?.categoryId ?? null);
+      categoryPath.set(data.data?.categoryPath || data.data?.category || "");
+      attributeValues.set(
+        (data.data?.orderAttributes || []).map((row) => ({
+          attributeId: row.attributeId,
+          name: row.attributeName,
+          value: row.value,
+        })),
+      );
       Swal.fire("Success!", data.message, "success");
       closeOffcanvas();
     } catch (error) {
@@ -1932,6 +1974,9 @@ export function createOrderDetail({ getOrderId }) {
     // edit form
     title,
     category,
+    categoryId,
+    categoryPath,
+    attributeValues,
     orderDate,
     startDate,
     deadlineDate,

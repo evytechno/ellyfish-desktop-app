@@ -6,6 +6,7 @@
   import { API_ROUTES } from "$lib/constants/apiRoutes";
   import Swal from "sweetalert2";
   import TypeableSelect from "$lib/components/TypeableSelect.svelte";
+  import OrderCategoryFields from "$lib/components/OrderCategoryFields.svelte";
   import { checkAuth } from "$lib/utils/auth";
   import { get } from "svelte/store";
   import { companiesAllStore } from "$lib/stores/dataStores";
@@ -18,6 +19,9 @@
   // Order fields
   let title = "";
   let category = "";
+  let categoryId = null;
+  let categoryPath = "";
+  let attributeValues = [];
   let orderDate = null;
   let startDate = null;
   let deadlineDate = null;
@@ -249,6 +253,9 @@
   function resetForm() {
     title = "";
     category = "";
+    categoryId = null;
+    categoryPath = "";
+    attributeValues = [];
     orderDate = null;
     startDate = null;
     deadlineDate = null;
@@ -311,7 +318,10 @@
           }
         : {}),
     };
-    newOrder.category = category || "";
+    newOrder.category = categoryPath || category || "";
+    newOrder.categoryId = categoryId || null;
+    newOrder.categoryPath = categoryPath || category || "";
+    newOrder.attributeValues = attributeValues || [];
     if (orderDate) newOrder.orderDate = orderDate;
     if (startDate) newOrder.startDate = startDate;
 
@@ -471,44 +481,31 @@
   <div class="offcanvas-body">
     <form on:submit={handleSubmit} class="needs-validation create-order-form" novalidate>
       <!-- Core -->
-      <div class="grid grid-cols-2 gap-3">
-        <div>
-          <label class="form-label" for="title">Title <span class="text-danger">*</span></label>
-          <input
-            type="text"
-            class="form-control"
-            class:is-invalid={formErrors.title}
-            bind:value={title}
-            id="title"
-            placeholder="Title"
-            required
-          />
-          {#if formErrors.title}
-            <div class="invalid-feedback d-block">{formErrors.title[0]}</div>
-          {/if}
-        </div>
-        <div>
-          <label class="form-label" for="category">Category</label>
-          <TypeableSelect
-            id="category"
-            placeholder="Search category…"
-            value={category !== "" ? category : null}
-            dropdownParent="#offcanvas_add"
-            ajaxDelay={250}
-            minimumInputLength={0}
-            ajaxSearch={async (term) => {
-              const q = (term || "").trim();
-              const params = new URLSearchParams({
-                page: "1",
-                limit: "10",
-              });
-              if (q) params.set("search", q);
-              const res = await authApiFetch(`${API_ROUTES.CATEGORY}?${params}`);
-              return (res?.data || []).map((c) => c.name).filter(Boolean);
-            }}
-            on:change={(e) => (category = e.detail || "")}
-          />
-        </div>
+      <div class="order-title-field">
+        <label class="form-label" for="title">Title <span class="text-danger">*</span></label>
+        <input
+          type="text"
+          class="form-control"
+          class:is-invalid={formErrors.title}
+          bind:value={title}
+          id="title"
+          placeholder="Title"
+          required
+        />
+        {#if formErrors.title}
+          <div class="invalid-feedback d-block">{formErrors.title[0]}</div>
+        {/if}
+      </div>
+
+      <div class="mt-3">
+        <OrderCategoryFields
+          idPrefix="create-order"
+          bind:categoryId
+          bind:category
+          bind:categoryPath
+          bind:attributeValues
+          {formErrors}
+        />
       </div>
 
       <!-- Order type -->
@@ -930,6 +927,11 @@
   .create-order-form :global(.form-label) {
     font-size: 12px;
     margin-bottom: 4px;
+  }
+
+  .order-title-field,
+  .order-title-field :global(.form-control) {
+    width: 100%;
   }
 
   .order-type-block {
