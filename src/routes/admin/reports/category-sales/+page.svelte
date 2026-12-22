@@ -16,6 +16,21 @@
     "Qualified", "Negotiation In Progress", "Deal Won", "Unqualified", "Deal Lost",
     "Dispatched", "Completed",
   ];
+  const STATUS_COLORS = {
+    "New Lead": { bg: "#cff4fc", color: "#055160" },
+    Contacted: { bg: "#dbeafe", color: "#1d4ed8" },
+    "Quotation Sent": { bg: "#f3e8ff", color: "#7e22ce" },
+    "Follow Up": { bg: "#ede9fe", color: "#6d28d9" },
+    "Needs Assessment": { bg: "#ffedd5", color: "#c2410c" },
+    Qualified: { bg: "#dcfce7", color: "#15803d" },
+    "Negotiation In Progress": { bg: "#fef9c3", color: "#a16207" },
+    "Deal Won": { bg: "#d1fae5", color: "#047857" },
+    Unqualified: { bg: "#f3f4f6", color: "#4b5563" },
+    "Deal Lost": { bg: "#fee2e2", color: "#b91c1c" },
+    Reference: { bg: "#ede9fe", color: "#6d28d9" },
+    Dispatched: { bg: "#e0f2fe", color: "#0369a1" },
+    Completed: { bg: "#dcfce7", color: "#166534" },
+  };
   const ROLE_TABS = [
     { val: "", label: "All" },
     { val: "telecaller", label: "Telecaller" },
@@ -49,7 +64,7 @@
   let search = "";
   let searchTimer;
 
-  const ORDER_COL_STORAGE_KEY = "cs-order-col-vis";
+  const ORDER_COL_STORAGE_KEY = "cs-order-col-vis-v2";
   const ORDER_COLUMNS = [
     { key: "sn", label: "S.N." },
     { key: "order", label: "Order" },
@@ -61,7 +76,17 @@
     { key: "value", label: "Value" },
     { key: "date", label: "Date" },
   ];
-  const DEFAULT_ORDER_COL_VIS = Object.fromEntries(ORDER_COLUMNS.map((col) => [col.key, true]));
+  const DEFAULT_ORDER_COL_VIS = {
+    sn: true,
+    order: true,
+    title: true,
+    category: true,
+    condition: true,
+    assigned: false,
+    attributes: false,
+    value: true,
+    date: false,
+  };
 
   let orderColVis = { ...DEFAULT_ORDER_COL_VIS };
   let orderColPanelOpen = false;
@@ -96,7 +121,30 @@
   $: hiddenOrderColCount = ORDER_COLUMNS.filter((col) => orderColVis[col.key] === false).length;
   $: visibleOrderColCount = ORDER_COLUMNS.length - hiddenOrderColCount;
 
+  let statusPop = null;
+
+  function showStatusPop(event, row) {
+    if (!row.statusBreakdown || row.statusBreakdown.length <= 3) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const popHeight = 36 + row.statusBreakdown.length * 22;
+    const openUp = rect.bottom + popHeight > window.innerHeight - 12;
+    statusPop = {
+      category: row.category,
+      items: row.statusBreakdown,
+      x: Math.min(rect.left, window.innerWidth - 240),
+      y: openUp ? Math.max(12, rect.top - popHeight - 6) : rect.bottom + 6,
+    };
+  }
+
+  function hideStatusPop() {
+    statusPop = null;
+  }
+
   $: statusLabel = (key) => $statusNamesStore[key]?.name ?? key;
+  function statusBadgeStyle(status) {
+    const colors = STATUS_COLORS[status] || { bg: "#f1f3f5", color: "#495057" };
+    return `background:${colors.bg};color:${colors.color};`;
+  }
   $: statusOptions = [...new Set([...STATUSES, ...statusBreakdown.map((item) => item.status)])];
   $: mainOptions = categoryTree.map((node) => node.name);
   $: subOptions = (() => {
@@ -284,7 +332,6 @@
     filter; customStart; customEnd; status; subRole; byUserId; mainCategory; category;
     reload();
   }
-  $: allConditionCount = statusBreakdown.reduce((sum, item) => sum + item.count, 0);
   $: if (ready) {
     orderPage;
     fetchOrders();
@@ -377,10 +424,6 @@
         <span>{summary.length}</span>
         <small>Categories</small>
       </div>
-      <div class="cs-chip">
-        <span>{orderTotal}</span>
-        <small>Orders in view</small>
-      </div>
     </div>
 
     <div class="cs-grid">
@@ -393,7 +436,7 @@
           </button>
         {/if}
       </div>
-      <div class="cs-table-wrap cs-category-wrap">
+      <div class="cs-table-wrap cs-category-wrap" on:scroll={hideStatusPop}>
         <table class="table table-sm table-bordered mb-0 cs-table cs-category-table">
           <thead>
             <tr>
@@ -419,10 +462,19 @@
                   <td>
                     <div class="fw-medium">{row.category}</div>
                     {#if row.statusBreakdown?.length}
-                      <div class="cs-status-mini">
+                      <div
+                        class="cs-status-mini"
+                        on:mouseenter={(event) => showStatusPop(event, row)}
+                        on:mouseleave={hideStatusPop}
+                      >
                         {#each row.statusBreakdown.slice(0, 3) as item}
-                          <span>{statusLabel(item.status)} {item.count}</span>
+                          <span class="cs-status-badge" style={statusBadgeStyle(item.status)}>
+                            {statusLabel(item.status)} <b>{item.count}</b>
+                          </span>
                         {/each}
+                        {#if row.statusBreakdown.length > 3}
+                          <span class="cs-status-more">+{row.statusBreakdown.length - 3} more</span>
+                        {/if}
                       </div>
                     {/if}
                   </td>
@@ -487,23 +539,6 @@
             {/if}
           </div>
         </div>
-      </div>
-
-      <div class="cs-conditions">
-        <button
-          type="button"
-          class="cs-condition"
-          class:active={!status}
-          on:click={() => { status = ""; }}
-        >All conditions <b>{allConditionCount}</b></button>
-        {#each statusBreakdown as item}
-          <button
-            type="button"
-            class="cs-condition"
-            class:active={status === item.status}
-            on:click={() => { status = item.status; }}
-          >{statusLabel(item.status)} <b>{item.count}</b></button>
-        {/each}
       </div>
 
       <div class="cs-table-wrap cs-orders-wrap">
@@ -588,6 +623,19 @@
   </div>
 </div>
 
+{#if statusPop}
+  <div class="cs-status-pop" style="left:{statusPop.x}px;top:{statusPop.y}px">
+    <div class="cs-status-pop-title">{statusPop.category}</div>
+    <div class="cs-status-mini">
+      {#each statusPop.items as item}
+        <span class="cs-status-badge" style={statusBadgeStyle(item.status)}>
+          {statusLabel(item.status)} <b>{item.count}</b>
+        </span>
+      {/each}
+    </div>
+  </div>
+{/if}
+
 <style>
   .cs-page { padding-bottom: 24px; }
   .cs-head {
@@ -619,7 +667,7 @@
   .cs-role-btn.active { background: #212529; color: #fff; border-color: #212529; }
   .cs-chips {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 10px;
     margin-bottom: 12px;
   }
@@ -708,7 +756,7 @@
   }
   .cs-category-wrap,
   .cs-orders-wrap { max-height: calc(100vh - 280px); }
-  .cs-orders-table { min-width: 860px; }
+  .cs-orders-table { min-width: 640px; }
   .cs-table {
     width: 100%;
     table-layout: auto;
@@ -755,27 +803,49 @@
   .cs-status-mini {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
-    margin-top: 3px;
-    color: #868e96;
-    font-size: 11px;
+    gap: 4px;
+    margin-top: 5px;
   }
-  .cs-status-mini span { white-space: nowrap; }
-  .cs-conditions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    padding: 10px 12px;
-    border-bottom: 1px solid #f1f3f5;
-  }
-  .cs-condition {
-    border: 1px solid #dee2e6;
-    background: #fff;
+  .cs-status-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
     border-radius: 999px;
-    font-size: 12px;
-    padding: 3px 10px;
+    padding: 1px 7px;
+    font-size: 10px;
+    line-height: 1.5;
+    white-space: nowrap;
   }
-  .cs-condition.active { background: #ebfbee; border-color: #8ce99a; color: #2b8a3e; }
+  .cs-status-badge b { font-weight: 700; }
+  .cs-status-more {
+    display: inline-flex;
+    align-items: center;
+    border-radius: 999px;
+    padding: 1px 7px;
+    font-size: 10px;
+    line-height: 1.5;
+    color: #495057;
+    background: #f1f3f5;
+    white-space: nowrap;
+  }
+  .cs-status-pop {
+    position: fixed;
+    z-index: 120;
+    width: 230px;
+    padding: 8px;
+    background: #fff;
+    border: 1px solid #e9ecef;
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+    pointer-events: none;
+  }
+  .cs-status-pop-title {
+    font-size: 11px;
+    font-weight: 600;
+    color: #495057;
+    margin-bottom: 6px;
+  }
+  .cs-status-pop .cs-status-mini { margin-top: 0; }
   .cs-title-cell {
     white-space: nowrap;
     overflow: hidden;
@@ -801,6 +871,6 @@
     .cs-chips { grid-template-columns: 1fr 1fr; }
     .cs-category-wrap,
     .cs-orders-wrap { max-height: 420px; }
-    .cs-orders-table { min-width: 980px; }
+    .cs-orders-table { min-width: 720px; }
   }
 </style>
