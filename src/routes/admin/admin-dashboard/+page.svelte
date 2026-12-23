@@ -583,7 +583,11 @@
                   {@const pct = s2TotalOrders > 0 ? Math.round((row.orderCount / s2TotalOrders) * 100) : 0}
                   <tr>
                     <td class="fw-medium">
-                      <a class="text-decoration-none text-dark" href={categorySalesHref(row.category)}>{row.category}</a>
+                      {#if currentUser?.role === "master"}
+                        <a class="text-decoration-none text-dark" href={categorySalesHref(row.category)}>{row.category}</a>
+                      {:else}
+                        {row.category}
+                      {/if}
                     </td>
                     <td class="text-center">
                       <span class="db-badge db-badge--green">{row.orderCount}</span>

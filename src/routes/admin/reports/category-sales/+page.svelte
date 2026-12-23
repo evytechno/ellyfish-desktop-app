@@ -10,6 +10,7 @@
   import { statusNamesStore } from "$lib/stores/statusNames";
   import { get } from "svelte/store";
   import Loader from "$lib/components/Loader.svelte";
+  import WorkOrderQuickView from "$lib/components/WorkOrderQuickView.svelte";
 
   const STATUSES = [
     "New Lead", "Contacted", "Follow Up", "Needs Assessment", "Quotation Sent",
@@ -51,6 +52,7 @@
   let orderLimit = 25;
   let orderTotalPages = 0;
   let statusBreakdown = [];
+  let woStats = { woCount: 0, woValue: 0, qtyLabel: "" };
   let ready = false;
 
   let filter = "all";
@@ -63,14 +65,16 @@
   let category = "";
   let search = "";
   let searchTimer;
+  let hidePrices = true;
+  const HIDE_PRICES_KEY = "cs-hide-prices-v2";
 
-  const ORDER_COL_STORAGE_KEY = "cs-order-col-vis-v2";
+  const ORDER_COL_STORAGE_KEY = "cs-order-col-vis-v5";
   const ORDER_COLUMNS = [
     { key: "sn", label: "S.N." },
     { key: "order", label: "Order" },
     { key: "title", label: "Title" },
     { key: "category", label: "Category" },
-    { key: "condition", label: "Condition" },
+    { key: "wo", label: "WO" },
     { key: "assigned", label: "Assigned" },
     { key: "attributes", label: "Attributes" },
     { key: "value", label: "Value" },
@@ -81,10 +85,10 @@
     order: true,
     title: true,
     category: true,
-    condition: true,
+    wo: true,
     assigned: false,
     attributes: false,
-    value: true,
+    value: false,
     date: false,
   };
 
@@ -122,6 +126,8 @@
   $: visibleOrderColCount = ORDER_COLUMNS.length - hiddenOrderColCount;
 
   let statusPop = null;
+  let woQuickOpen = false;
+  let woQuick = null;
 
   function showStatusPop(event, row) {
     if (!row.statusBreakdown || row.statusBreakdown.length <= 3) return;
@@ -153,11 +159,130 @@
   })();
   $: totalOrders = summary.reduce((sum, row) => sum + row.orderCount, 0);
   $: totalValue = summary.reduce((sum, row) => sum + row.totalValue, 0);
+  $: totalWoCount = summary.reduce((sum, row) => sum + Number(row.woCount || 0), 0);
+  $: totalWoValue = summary.reduce((sum, row) => sum + Number(row.woValue || 0), 0);
+  $: totalWoQtyLabel = (() => {
+    const qtyMap = new Map();
+    for (const row of summary) {
+      for (const item of row.qtyByUnit || []) {
+        qtyMap.set(item.unit, (qtyMap.get(item.unit) || 0) + Number(item.qty || 0));
+      }
+    }
+    return [...qtyMap.entries()]
+      .sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0])))
+      .map(([unit, qty]) => `${Number(qty).toLocaleString("en-IN")} ${unit}`)
+      .join(" + ");
+  })();
   $: filteredUsers = users.filter((u) => u.role === "user" && (!subRole || u.subRole === subRole));
+
+  function loadHidePrices() {
+    try {
+      const saved = localStorage.getItem(HIDE_PRICES_KEY);
+      if (saved === "0") return false;
+      return true;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  function toggleHidePrices() {
+    hidePrices = !hidePrices;
+    try {
+      localStorage.setItem(HIDE_PRICES_KEY, hidePrices ? "1" : "0");
+    } catch (_) {}
+  }
 
   function fmtINR(val) {
     if (!val && val !== 0) return "—";
     return "₹" + Number(val).toLocaleString("en-IN", { maximumFractionDigits: 0 });
+  }
+
+  function fmtWoAmount(val) {
+    const amount = Number(val || 0);
+    if (!amount) return "";
+    return `${amount.toLocaleString("en-IN", { maximumFractionDigits: 0 })} ₹`;
+  }
+
+  function priceText(val, hidden) {
+    return hidden ? "—" : fmtINR(val);
+  }
+
+  function woLines(order) {
+    const rows = Array.isArray(order?.workOrders) ? order.workOrders : [];
+    if (!rows.length) return [];
+    const amount = fmtWoAmount(order?.piTotal);
+    return rows.map((wo, index) => ({
+      id: wo.id,
+      workOrderNo: wo.workOrderNo || "WO",
+      status: wo.status || "",
+      qtyLabel: wo.qtyLabel || "",
+      items: Array.isArray(wo.items) ? wo.items : [],
+      amount: amount && (rows.length === 1 || index === rows.length - 1) ? amount : "",
+    }));
+  }
+
+  function itemNameKey(value) {
+    return String(value || "").trim().toLowerCase().replace(/\s+/g, " ");
+  }
+
+  function sameItemName(a, b) {
+    const left = itemNameKey(a);
+    const right = itemNameKey(b);
+    if (!left || !right) return false;
+    return left === right || left.includes(right) || right.includes(left);
+  }
+
+  function quickViewRows(order, line) {
+    const piLines = Array.isArray(order?.piLines) ? order.piLines : [];
+    const used = new Set();
+    const rows = (Array.isArray(line?.items) ? line.items : []).map((item) => {
+      const matchIndex = piLines.findIndex(
+        (pi, index) => !used.has(index) && pi.kind !== "extra" && sameItemName(pi.item, item.item),
+      );
+      if (matchIndex >= 0) used.add(matchIndex);
+      const matched = matchIndex >= 0 ? piLines[matchIndex] : null;
+      return {
+        ...item,
+        total: matched?.total ?? item?.total ?? null,
+      };
+    });
+    rows.forEach((row) => {
+      if (row.total != null) return;
+      const nextIndex = piLines.findIndex(
+        (pi, index) => !used.has(index) && pi.kind !== "extra",
+      );
+      if (nextIndex < 0) return;
+      used.add(nextIndex);
+      row.total = piLines[nextIndex].total ?? null;
+    });
+    piLines.forEach((pi, index) => {
+      if (used.has(index) || pi.kind !== "extra") return;
+      rows.push({
+        item: pi.item || "Extra",
+        quantity: "",
+        unit: "",
+        total: pi.total ?? null,
+      });
+    });
+    return rows;
+  }
+
+  function openWoQuickView(order, line) {
+    woQuick = {
+      ...line,
+      items: quickViewRows(order, line),
+      amount: line.amount || fmtWoAmount(order?.piTotal),
+      piTotal: Number(order?.piTotal || 0),
+      piTax: Number(order?.piTax || 0),
+      orderPId: order?.pId,
+      orderTitle: order?.title || "",
+    };
+    woQuickOpen = true;
+  }
+
+  function closeWoQuickView() {
+    woQuickOpen = false;
+    woQuick = null;
   }
 
   function fmtDate(value) {
@@ -256,6 +381,7 @@
       orderTotal = res.total ?? 0;
       orderTotalPages = res.totalPages ?? 0;
       statusBreakdown = res.statusBreakdown ?? [];
+      woStats = res.woStats ?? { woCount: 0, woValue: 0, qtyLabel: "" };
     } catch (e) {
       errorHandle(e);
     } finally {
@@ -304,11 +430,12 @@
 
   onMount(async () => {
     currentUser = checkAuth();
-    if (currentUser?.role === "user") {
+    if (currentUser?.role !== "master") {
       goto("/admin/dashboard");
       return;
     }
     orderColVis = loadOrderColVis();
+    hidePrices = loadHidePrices();
     readUrl();
     const cached = get(usersAllStore);
     if (cached?.length) users = cached;
@@ -349,7 +476,18 @@
         <h4 class="mb-0">Category-wise Sales</h4>
         <p class="cs-sub mb-0">Filter by category, then open the orders and their current status.</p>
       </div>
-      <a class="btn btn-sm btn-outline-secondary" href="/admin/admin-dashboard">Back to dashboard</a>
+      <div class="cs-head-actions">
+        <button
+          type="button"
+          class="btn btn-sm {hidePrices ? 'btn-outline-secondary' : 'btn-outline-primary'}"
+          on:click={toggleHidePrices}
+          title={hidePrices ? "Show prices" : "Hide prices"}
+        >
+          <i class="ti {hidePrices ? 'ti-eye-off' : 'ti-eye'} me-1"></i>
+          {hidePrices ? "Show prices" : "Hide prices"}
+        </button>
+        <a class="btn btn-sm btn-outline-secondary" href="/admin/admin-dashboard">Back to dashboard</a>
+      </div>
     </div>
 
     <div class="cs-filters">
@@ -405,7 +543,7 @@
       </select>
       <input
         class="form-control form-control-sm cs-search"
-        placeholder="Search order, title, category"
+        placeholder="Search order, title, category, WO"
         bind:value={search}
         on:input={onSearchInput}
       />
@@ -417,12 +555,24 @@
         <small>Orders</small>
       </div>
       <div class="cs-chip">
-        <span>{fmtINR(totalValue)}</span>
+        <span>{priceText(totalValue, hidePrices)}</span>
         <small>Total Value</small>
       </div>
       <div class="cs-chip">
         <span>{summary.length}</span>
         <small>Categories</small>
+      </div>
+      <div class="cs-chip">
+        <span>{totalWoCount}</span>
+        <small>WO</small>
+      </div>
+      <div class="cs-chip">
+        <span class="cs-chip-qty">{totalWoQtyLabel || "—"}</span>
+        <small>WO Qty</small>
+      </div>
+      <div class="cs-chip">
+        <span>{priceText(totalWoValue, hidePrices)}</span>
+        <small>WO Value</small>
       </div>
     </div>
 
@@ -461,6 +611,13 @@
                 >
                   <td>
                     <div class="fw-medium">{row.category}</div>
+                    {#if row.woCount}
+                      <div class="cs-wo-stats">
+                        WO {row.woCount}
+                        {#if row.qtyLabel} · {row.qtyLabel}{/if}
+                        {#if row.woValue} · {priceText(row.woValue, hidePrices)}{/if}
+                      </div>
+                    {/if}
                     {#if row.statusBreakdown?.length}
                       <div
                         class="cs-status-mini"
@@ -479,7 +636,7 @@
                     {/if}
                   </td>
                   <td class="text-center cs-fit">{row.orderCount}</td>
-                  <td class="text-end cs-fit">{fmtINR(row.totalValue)}</td>
+                  <td class="text-end cs-fit">{priceText(row.totalValue, hidePrices)}</td>
                   <td class="text-end cs-fit">{pct}%</td>
                 </tr>
               {/each}
@@ -496,6 +653,11 @@
           <div class="cs-sub">
             {category || mainCategory || "All categories"}
             {#if status} · {statusLabel(status)}{/if}
+          </div>
+          <div class="cs-wo-stats cs-wo-stats-head">
+            WO {woStats.woCount || 0}
+            · Qty {woStats.qtyLabel || "—"}
+            · Value {priceText(woStats.woValue || 0, hidePrices)}
           </div>
         </div>
         <div class="cs-card-actions">
@@ -549,7 +711,7 @@
               {#if orderColVis.order !== false}<th class="cs-col-order">Order</th>{/if}
               {#if orderColVis.title !== false}<th>Title</th>{/if}
               {#if orderColVis.category !== false}<th>Category</th>{/if}
-              {#if orderColVis.condition !== false}<th>Condition</th>{/if}
+              {#if orderColVis.wo !== false}<th class="cs-col-wo">WO</th>{/if}
               {#if orderColVis.assigned !== false}<th>Assigned</th>{/if}
               {#if orderColVis.attributes !== false}<th>Attributes</th>{/if}
               {#if orderColVis.value !== false}<th class="text-end cs-col-value">Value</th>{/if}
@@ -575,13 +737,36 @@
                     </td>
                   {/if}
                   {#if orderColVis.title !== false}
-                    <td class="cs-title-cell" title={order.title || ""}>{order.title || "—"}</td>
+                    <td class="cs-title-cell">
+                      <div class="cs-title-text" title={order.title || ""}>{order.title || "—"}</div>
+                      <span class="cs-status" style={statusBadgeStyle(order.status)}>{statusLabel(order.status)}</span>
+                    </td>
                   {/if}
                   {#if orderColVis.category !== false}
                     <td>{order.category}</td>
                   {/if}
-                  {#if orderColVis.condition !== false}
-                    <td><span class="cs-status">{statusLabel(order.status)}</span></td>
+                  {#if orderColVis.wo !== false}
+                    <td class="cs-col-wo">
+                      {#if woLines(order).length}
+                        {#each woLines(order) as line}
+                          <div class="cs-wo-line">
+                            <button
+                              type="button"
+                              class="cs-wo-open"
+                              title="Work order quick view — {line.workOrderNo}"
+                              on:click={() => openWoQuickView(order, line)}
+                            >
+                              {line.workOrderNo}
+                            </button>
+                            {#if line.status}<span> / {line.status}</span>{/if}
+                            {#if line.qtyLabel}<span> · </span><span class="cs-wo-qty">{line.qtyLabel}</span>{/if}
+                            {#if hidePrices && line.amount}<span> · —</span>{:else if line.amount}<span> · {line.amount}</span>{/if}
+                          </div>
+                        {/each}
+                      {:else}
+                        —
+                      {/if}
+                    </td>
                   {/if}
                   {#if orderColVis.assigned !== false}
                     <td>{order.assignedUsers?.map((u) => u.name).join(", ") || "—"}</td>
@@ -596,7 +781,7 @@
                     </td>
                   {/if}
                   {#if orderColVis.value !== false}
-                    <td class="text-end cs-col-value">{fmtINR(order.price)}</td>
+                    <td class="text-end cs-col-value">{priceText(order.price, hidePrices)}</td>
                   {/if}
                   {#if orderColVis.date !== false}
                     <td class="text-nowrap cs-col-date">{fmtDate(order.createdAt)}</td>
@@ -636,6 +821,13 @@
   </div>
 {/if}
 
+<WorkOrderQuickView
+  open={woQuickOpen}
+  workOrder={woQuick}
+  {hidePrices}
+  on:close={closeWoQuickView}
+/>
+
 <style>
   .cs-page { padding-bottom: 24px; }
   .cs-head {
@@ -646,6 +838,12 @@
     margin-bottom: 14px;
   }
   .cs-head h4 { font-size: 16px; font-weight: 650; }
+  .cs-head-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
   .cs-sub { font-size: 12px; color: #868e96; }
   .cs-filters {
     display: flex;
@@ -667,7 +865,7 @@
   .cs-role-btn.active { background: #212529; color: #fff; border-color: #212529; }
   .cs-chips {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 10px;
     margin-bottom: 12px;
   }
@@ -678,7 +876,18 @@
     padding: 10px 12px;
   }
   .cs-chip span { display: block; font-size: 16px; font-weight: 700; }
+  .cs-chip-qty { font-size: 13px !important; line-height: 1.3; }
   .cs-chip small { color: #868e96; font-size: 11px; }
+  .cs-wo-stats {
+    margin-top: 4px;
+    font-size: 11px;
+    color: #9a3412;
+    font-weight: 600;
+  }
+  .cs-wo-stats-head {
+    margin-top: 3px;
+    font-size: 12px;
+  }
   .cs-grid {
     display: grid;
     grid-template-columns: minmax(280px, 0.85fr) minmax(0, 1.35fr);
@@ -756,7 +965,7 @@
   }
   .cs-category-wrap,
   .cs-orders-wrap { max-height: calc(100vh - 280px); }
-  .cs-orders-table { min-width: 640px; }
+  .cs-orders-table { min-width: 860px; }
   .cs-table {
     width: 100%;
     table-layout: auto;
@@ -792,6 +1001,36 @@
   .cs-orders-table .cs-col-date {
     width: 1%;
     white-space: nowrap;
+  }
+  .cs-orders-table .cs-col-wo {
+    min-width: 240px;
+  }
+  .cs-wo-line {
+    line-height: 1.35;
+  }
+  .cs-wo-open {
+    border: 0;
+    background: none;
+    padding: 0;
+    color: #0d6efd;
+    font-weight: 650;
+    text-decoration: none;
+  }
+  .cs-wo-open:hover {
+    text-decoration: underline;
+  }
+  .cs-wo-line + .cs-wo-line {
+    margin-top: 3px;
+  }
+  .cs-wo-qty {
+    display: inline-block;
+    font-size: 14px;
+    font-weight: 700;
+    color: #111827;
+    background: #fff7ed;
+    border-radius: 4px;
+    padding: 0 5px;
+    line-height: 1.35;
   }
   .cs-sn {
     text-align: center;
@@ -847,16 +1086,23 @@
   }
   .cs-status-pop .cs-status-mini { margin-top: 0; }
   .cs-title-cell {
+    min-width: 160px;
+    max-width: 260px;
+  }
+  .cs-title-text {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .cs-status {
     display: inline-block;
-    background: #f1f3f5;
-    border-radius: 4px;
-    padding: 1px 6px;
-    font-size: 11px;
+    margin-top: 3px;
+    border-radius: 999px;
+    padding: 0 6px;
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.5;
+    white-space: nowrap;
   }
   .cs-pager {
     display: flex;
@@ -871,6 +1117,6 @@
     .cs-chips { grid-template-columns: 1fr 1fr; }
     .cs-category-wrap,
     .cs-orders-wrap { max-height: 420px; }
-    .cs-orders-table { min-width: 720px; }
+    .cs-orders-table { min-width: 920px; }
   }
 </style>

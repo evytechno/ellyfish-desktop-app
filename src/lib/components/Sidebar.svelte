@@ -770,6 +770,7 @@
                           </a>
                         </li>
                         {/if}
+                        {#if currentUser?.role === "master"}
                         <li class:active={currentPath.startsWith("/admin/reports/category-sales")}>
                           <a
                             href="/admin/reports/category-sales"
@@ -778,6 +779,7 @@
                             <i class="ti ti-category"></i><span>Category Sales</span>
                           </a>
                         </li>
+                        {/if}
                       </ul>
                     </li>
                     {/if}
