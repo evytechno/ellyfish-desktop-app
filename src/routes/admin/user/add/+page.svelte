@@ -12,6 +12,17 @@
   import { get } from "svelte/store";
   import { normalizeModulePermissions } from "$lib/constants/modulePermissions";
   import ModuleAccessEditor from "$lib/components/ModuleAccessEditor.svelte";
+  import LoginScheduleEditor from "$lib/components/LoginScheduleEditor.svelte";
+  import {
+    loadLoginDays,
+    serializeLoginDays,
+    serializeLoginExceptions,
+    validateLoginSchedule,
+  } from "$lib/utils/loginSchedule";
+
+  let loginDays = loadLoginDays(null);
+  let loginExceptions = [];
+  let scheduleError = "";
 
   // Form state
   let name = "";
@@ -73,6 +84,12 @@
       return;
     }
 
+    scheduleError = validateLoginSchedule(loginDays, loginExceptions);
+    if (scheduleError) {
+      loading = false;
+      return;
+    }
+
     // Build rolePermissions from UI state
     const rolePermissions = {};
     for (const r of selectedRoles) {
@@ -96,6 +113,8 @@
       company: companyId,
       loginStartTime: loginStartTime || null,
       loginEndTime: loginEndTime || null,
+      loginDays: serializeLoginDays(loginDays),
+      loginExceptions: serializeLoginExceptions(loginExceptions),
       modulePermissions: currentUser?.role === "master" &&
         (selectedRoles.includes("admin") || selectedRoles.includes("manager"))
         ? modulePermissions
@@ -202,6 +221,10 @@
               <input class="form-control" type="time" bind:value={loginEndTime} id="loginEndTime" />
               <small class="text-muted">Leave blank to use default (18:10)</small>
             </div>
+          </div>
+
+          <div class="mt-4">
+            <LoginScheduleEditor bind:days={loginDays} bind:exceptions={loginExceptions} error={scheduleError} />
           </div>
 
           <!-- Roles multi-select -->

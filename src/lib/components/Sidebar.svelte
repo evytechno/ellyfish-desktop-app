@@ -770,7 +770,7 @@
                           </a>
                         </li>
                         {/if}
-                        {#if currentUser?.role === "master"}
+                        {#if canAccess('pi_sales', 'view', currentUser)}
                         <li class:active={currentPath.startsWith("/admin/reports/category-sales")}>
                           <a
                             href="/admin/reports/category-sales"

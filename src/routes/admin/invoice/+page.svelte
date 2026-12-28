@@ -1,4 +1,6 @@
 <script>
+  import PiItemCategorySelect from "$lib/components/PiItemCategorySelect.svelte";
+  import { loadPiItemCategories, piItemCategories } from "$lib/utils/piItemCategories";
   import { onMount, tick } from "svelte";
   import jQuery from "jquery";
   import { authApiFetch } from "$lib/api/client";
@@ -30,6 +32,11 @@
     userId = filterState.userId || null;
     byCompanyId = filterState.byCompanyId || null;
     orderTypeFilter = filterState.orderTypeFilter || "";
+    moreFilters = { ...emptyMoreFilters, ...(filterState.moreFilters || {}) };
+    if (Object.values(moreFilters).some(Boolean)) {
+      showMoreFilters = true;
+      loadPiItemCategories();
+    }
     searchTerm = filterState.searchTerm || "";
     currentPage = filterState.currentPage || 1;
     rowsPerPage = filterState.rowsPerPage || 10;
@@ -72,6 +79,42 @@
   let userId = null;
   let byCompanyId = null;
   let orderTypeFilter = "";
+  const emptyMoreFilters = {
+    status: "",
+    category: "",
+    currency: "",
+    financialYear: "",
+    region: "",
+    orderLink: "",
+  };
+  let moreFilters = { ...emptyMoreFilters };
+  let showMoreFilters = false;
+  $: activeMoreFilters = Object.values(moreFilters).filter(Boolean).length;
+
+  const statusFilterOptions = ["To Pay", "COD", "Paid", "Partially Paid", "Unpaid"];
+  const financialYearOptions = (() => {
+    const now = new Date();
+    const current = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+    const years = [];
+    for (let y = current; y >= 2022; y--) years.push(`${y}-${y + 1}`);
+    return years;
+  })();
+
+  function toggleMoreFilters() {
+    showMoreFilters = !showMoreFilters;
+    if (showMoreFilters) loadPiItemCategories();
+  }
+
+  function setMoreFilter(key, value) {
+    moreFilters = { ...moreFilters, [key]: value };
+    currentPage = 1;
+  }
+
+  function clearMoreFilters() {
+    moreFilters = { ...emptyMoreFilters };
+    currentPage = 1;
+  }
+
   let searchTerm = "";
   let currentPage = 1;
   let rowsPerPage = 10;
@@ -620,12 +663,17 @@
       }
       if (trashBin) {
         query.append("withDeleted", trashBin);
+      } else {
+        for (const [key, value] of Object.entries(moreFilters)) {
+          if (value) query.append(key, value);
+        }
       }
 
       updateFilterStore({
         userId,
         byCompanyId,
         orderTypeFilter,
+        moreFilters,
         searchTerm,
         currentPage,
         rowsPerPage,
@@ -686,6 +734,7 @@
     userId,
     byCompanyId,
     orderTypeFilter,
+    moreFilters,
     trashBin,
   ],
     checkFetchRecord();
@@ -849,7 +898,7 @@
       discount = newInvoice?.discount;
       totalAmountTitle = newInvoice?.totalAmountTitle || "Total Amount";
       totalAmountValue = newInvoice?.totalAmountValue || 0;
-      items = newInvoice?.items || [];
+      items = (newInvoice?.items || []).map((i) => ({ ...i, price: i.price ?? i.unitPrice ?? 0 }));
       extraItems = newInvoice?.extraItems || [];
       taxItems = newInvoice?.taxItems || [];
       priceTerms = newInvoice?.priceTerms;
@@ -1120,6 +1169,19 @@
             <option value="SpareParts">Spare Parts</option>
           </select>
         </div>
+        <div class="col-auto">
+          <button
+            type="button"
+            class="btn {showMoreFilters || activeMoreFilters ? 'btn-primary' : 'btn-outline-secondary'}"
+            aria-expanded={showMoreFilters}
+            on:click={toggleMoreFilters}
+          >
+            <i class="ti ti-filter me-1"></i>More filters
+            {#if activeMoreFilters}
+              <span class="badge bg-white text-primary ms-1">{activeMoreFilters}</span>
+            {/if}
+          </button>
+        </div>
         <div class="col"></div>
         {#if currentUser?.role != "user"}
           <div class="col-auto">
@@ -1150,6 +1212,72 @@
       {/if}
     </div>
     <!-- table header -->
+
+    {#if showMoreFilters && !trashBin}
+      <div class="card mb-3">
+        <div class="card-body py-3">
+          <div class="row g-2 align-items-end">
+            <div class="col-6 col-md-4 col-xl-2">
+              <label class="form-label small text-muted mb-1" for="pi-filter-status">Status</label>
+              <select id="pi-filter-status" class="form-select" value={moreFilters.status} on:change={(e) => setMoreFilter("status", e.currentTarget.value)}>
+                <option value="">All Statuses</option>
+                {#each statusFilterOptions as option}
+                  <option value={option}>{option}</option>
+                {/each}
+              </select>
+            </div>
+            <div class="col-12 col-md-4 col-xl-3">
+              <label class="form-label small text-muted mb-1" for="pi-filter-category">Item Category</label>
+              <select id="pi-filter-category" class="form-select" on:change={(e) => setMoreFilter("category", e.currentTarget.value)}>
+                <option value="" selected={!moreFilters.category}>All Categories</option>
+                <option value="none" selected={moreFilters.category === "none"}>Has uncategorized items</option>
+                {#each $piItemCategories as category (category.id)}
+                  <option value={String(category.id)} selected={moreFilters.category === String(category.id)}>{category.path}</option>
+                {/each}
+              </select>
+            </div>
+            <div class="col-6 col-md-4 col-xl">
+              <label class="form-label small text-muted mb-1" for="pi-filter-currency">Currency</label>
+              <select id="pi-filter-currency" class="form-select" value={moreFilters.currency} on:change={(e) => setMoreFilter("currency", e.currentTarget.value)}>
+                <option value="">All</option>
+                <option value="INR">INR</option>
+                <option value="USD">USD</option>
+              </select>
+            </div>
+            <div class="col-6 col-md-4 col-xl">
+              <label class="form-label small text-muted mb-1" for="pi-filter-fy">Financial Year</label>
+              <select id="pi-filter-fy" class="form-select" value={moreFilters.financialYear} on:change={(e) => setMoreFilter("financialYear", e.currentTarget.value)}>
+                <option value="">All</option>
+                {#each financialYearOptions as year}
+                  <option value={year}>{year}</option>
+                {/each}
+              </select>
+            </div>
+            <div class="col-6 col-md-4 col-xl">
+              <label class="form-label small text-muted mb-1" for="pi-filter-region">Region</label>
+              <select id="pi-filter-region" class="form-select" value={moreFilters.region} on:change={(e) => setMoreFilter("region", e.currentTarget.value)}>
+                <option value="">All</option>
+                <option value="india">India</option>
+                <option value="export">Export</option>
+              </select>
+            </div>
+            <div class="col-6 col-md-4 col-xl">
+              <label class="form-label small text-muted mb-1" for="pi-filter-order">Order</label>
+              <select id="pi-filter-order" class="form-select" value={moreFilters.orderLink} on:change={(e) => setMoreFilter("orderLink", e.currentTarget.value)}>
+                <option value="">All</option>
+                <option value="linked">With order</option>
+                <option value="unlinked">Without order</option>
+              </select>
+            </div>
+            <div class="col-auto">
+              <button type="button" class="btn btn-outline-secondary" disabled={!activeMoreFilters} on:click={clearMoreFilters}>
+                Clear
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    {/if}
 
     <!-- card start -->
     <div class="card border-0 rounded-0">
@@ -1658,6 +1786,7 @@
           <table class="table table-bordered table-nowrap align-middle mb-2">
             <thead class="table-light">
               <tr>
+                <th style="min-width:160px">Category</th>
                 <th>Item</th>
                 <th style="width:90px">Qty</th>
                 <th style="width:110px">Unit Price</th>
@@ -1669,6 +1798,9 @@
             <tbody>
               {#each items as item, index}
                 <tr>
+                  <td style="max-width:220px">
+                    <PiItemCategorySelect bind:categoryId={item.categoryId} bind:categoryName={item.categoryName} />
+                  </td>
                   <td>
                     <input type="text" class="form-control form-control-sm" bind:value={item.item} />
                   </td>
@@ -1676,7 +1808,7 @@
                     <input type="text" class="form-control form-control-sm" bind:value={item.quantity} />
                   </td>
                   <td>
-                    <input type="number" step="any" class="form-control form-control-sm" bind:value={item.price} />
+                    <input type="number" step="any" class="form-control form-control-sm" bind:value={item.price} on:input={(e) => (item.unitPrice = Number(e.currentTarget.value))} />
                   </td>
                   <td>
                     <input type="text" class="form-control form-control-sm" bind:value={item.hsCode} />
@@ -1692,7 +1824,7 @@
                 </tr>
               {:else}
                 <tr>
-                  <td colspan="6" class="text-center text-muted py-3">No line items</td>
+                  <td colspan="7" class="text-center text-muted py-3">No line items</td>
                 </tr>
               {/each}
             </tbody>

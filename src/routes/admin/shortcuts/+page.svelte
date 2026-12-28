@@ -193,6 +193,14 @@
           roles: ["master", "admin"],
           module: "pi_sales",
         },
+        {
+          href: "/admin/reports/category-sales",
+          label: "Category Sales",
+          hint: "PI item sales by category",
+          icon: "ti ti-category",
+          roles: ["master", "admin"],
+          module: "pi_sales",
+        },
       ],
     },
   ];

@@ -13,6 +13,20 @@
   import { companiesAllStore } from "$lib/stores/dataStores";
   import { normalizeModulePermissions } from "$lib/constants/modulePermissions";
   import ModuleAccessEditor from "$lib/components/ModuleAccessEditor.svelte";
+  import LoginScheduleEditor from "$lib/components/LoginScheduleEditor.svelte";
+  import {
+    canManageLoginSchedule,
+    loadLoginDays,
+    loadLoginExceptions,
+    serializeLoginDays,
+    serializeLoginExceptions,
+    validateLoginSchedule,
+  } from "$lib/utils/loginSchedule";
+
+  let loginDays = loadLoginDays(null);
+  let loginExceptions = [];
+  let scheduleError = "";
+  $: canEditSchedule = canManageLoginSchedule(currentUser, userId);
 
   let name = "";
   let email = "";
@@ -112,6 +126,8 @@
       companyId = data?.company?.id || null;
       loginStartTime = data.loginStartTime || "09:00";
       loginEndTime = data.loginEndTime || "18:10";
+      loginDays = loadLoginDays(data.loginDays);
+      loginExceptions = loadLoginExceptions(data.loginExceptions);
       allowedSalesUserIds = Array.isArray(data.allowedSalesUserIds)
         ? data.allowedSalesUserIds.map(Number).filter((id) => Number.isFinite(id))
         : null;
@@ -196,6 +212,12 @@
       return;
     }
 
+    scheduleError = canEditSchedule ? validateLoginSchedule(loginDays, loginExceptions) : "";
+    if (scheduleError) {
+      loading = false;
+      return;
+    }
+
     // Build rolePermissions from UI state
     const rolePermissions = {};
     for (const r of selectedRoles) {
@@ -218,8 +240,14 @@
       roles: selectedRoles,
       rolePermissions,
       company: companyId,
-      loginStartTime: loginStartTime || null,
-      loginEndTime: loginEndTime || null,
+      ...(canEditSchedule
+        ? {
+            loginStartTime: loginStartTime || null,
+            loginEndTime: loginEndTime || null,
+            loginDays: serializeLoginDays(loginDays),
+            loginExceptions: serializeLoginExceptions(loginExceptions),
+          }
+        : {}),
       allowedSalesUserIds: currentUser?.role === "master" && selectedRoles.includes("admin") ? (allowedSalesUserIds ?? null) : undefined,
       canViewAdmins: currentUser?.role === "master" && selectedRoles.includes("admin") ? !!canViewAdmins : undefined,
       modulePermissions: currentUser?.role === "master" && (selectedRoles.includes("admin") || selectedRoles.includes("manager")) ? modulePermissions : undefined,
@@ -311,14 +339,23 @@
             </div>
             <div>
               <label class="form-label" for="loginStartTime">Login Start Time</label>
-              <input class="form-control" type="time" bind:value={loginStartTime} id="loginStartTime" />
+              <input class="form-control" type="time" bind:value={loginStartTime} id="loginStartTime" disabled={!canEditSchedule} />
               <small class="text-muted">Leave blank to use default (09:00)</small>
             </div>
             <div>
               <label class="form-label" for="loginEndTime">Login End Time</label>
-              <input class="form-control" type="time" bind:value={loginEndTime} id="loginEndTime" />
+              <input class="form-control" type="time" bind:value={loginEndTime} id="loginEndTime" disabled={!canEditSchedule} />
               <small class="text-muted">Leave blank to use default (18:10)</small>
             </div>
+          </div>
+
+          <div class="mt-4">
+            <LoginScheduleEditor
+              bind:days={loginDays}
+              bind:exceptions={loginExceptions}
+              disabled={!canEditSchedule}
+              error={scheduleError}
+            />
           </div>
 
           <!-- Roles multi-select -->

@@ -175,16 +175,10 @@
 
   function categorySalesHref(categoryName = "") {
     const q = new URLSearchParams();
-    if (s2Filter && s2Filter !== "all") q.set("filter", s2Filter);
+    q.set("filter", s2Filter || "all");
     if (s2CustomStart) q.set("start", s2CustomStart);
     if (s2CustomEnd) q.set("end", s2CustomEnd);
-    if (s2Status) q.set("status", s2Status);
-    if (s2SubRole) q.set("subRole", s2SubRole);
-    if (s2ByUserId) q.set("byUserId", s2ByUserId);
-    if (categoryName) {
-      q.set("category", categoryName);
-      if (categoryName !== "(No Category)") q.set("mainCategory", categoryName.split(" > ")[0]);
-    }
+    if (categoryName) q.set("category", categoryName);
     const next = q.toString();
     return `/admin/reports/category-sales${next ? `?${next}` : ""}`;
   }

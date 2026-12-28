@@ -289,7 +289,7 @@ export function buildAuthInsights(rows) {
       count: time,
       level: time ? "warn" : "ok",
       event: "time_blocked",
-      action: "Adjust hours or grant emergency login",
+      action: "Adjust the user's login days, hours or extra slots",
     },
     {
       id: "locked",
@@ -385,7 +385,7 @@ export function decisionTips(kind, row, authActivities = []) {
       if (f.hint && f.level !== "ok") tips.push(f.hint);
     }
     if (row?.event === "failed_login" || row?.event === "location_blocked") {
-      tips.push("If legitimate, consider allowlisting IP/location or enabling emergency login.");
+      tips.push("If legitimate, consider allowlisting the IP/location.");
     }
     if (row?.event === "account_blocked") {
       tips.push("Check system online status and whether this user should regain access.");

@@ -1,4 +1,6 @@
 <script>
+  import PiItemCategorySelect from "$lib/components/PiItemCategorySelect.svelte";
+  const defaultCategory = { categoryId: null, categoryName: null };
   import { createEventDispatcher } from "svelte";
   import { authApiFetch } from "$lib/api/client";
   import { API_ROUTES } from "$lib/constants/apiRoutes";
@@ -299,6 +301,7 @@
       applyCompanyId(targetCompanyId);
     }
 
+
     if (type === "PI") {
       invoiceDate      = today();
       piTitle          = order?.title || "";
@@ -328,8 +331,8 @@
       shipToEmail     = billToEmail;
 
       items = order?.price
-        ? [{ item: order.title || "Supply of Goods", quantity: 1, unit: "Pcs", unitPrice: parseFloat(order.price), hsCode: "", total: parseFloat(order.price) }]
-        : [{ item: "", quantity: 1, unit: "Pcs", unitPrice: 0, hsCode: "", total: 0 }];
+        ? [{ item: order.title || "Supply of Goods", quantity: 1, unit: "Pcs", unitPrice: parseFloat(order.price), hsCode: "", total: parseFloat(order.price), ...defaultCategory }]
+        : [{ item: "", quantity: 1, unit: "Pcs", unitPrice: 0, hsCode: "", total: 0, ...defaultCategory }];
       extraItems   = [];
       isOutOfIndia = false;
       taxCountry   = "India";
@@ -418,7 +421,7 @@
     recompute();
   }
 
-  function addItem()      { items      = [...items,      { item: "", quantity: 1, unit: "Pcs", unitPrice: 0, hsCode: "", total: 0 }]; recompute(); }
+  function addItem()      { items      = [...items,      { item: "", quantity: 1, unit: "Pcs", unitPrice: 0, hsCode: "", total: 0, ...(type === "PI" ? defaultCategory : {}) }]; recompute(); }
   function removeItem(i)  { items      = items.filter((_, idx) => idx !== i); recompute(); }
   function addExtra()     { extraItems = [...extraItems, { item: "", total: 0, taxable: true }]; recompute(); }
   function removeExtra(i) { extraItems = extraItems.filter((_, idx) => idx !== i); recompute(); }
@@ -761,7 +764,7 @@
                   <thead class="table-light"><tr><th>Item</th><th class="text-center">Qty</th><th class="text-center">Unit</th><th class="text-end">Price</th><th class="text-end">Total</th></tr></thead>
                   <tbody>
                     {#each pi.items as it}
-                      <tr><td>{it.item}</td><td class="text-center">{it.quantity}</td><td class="text-center">{it.unit || "Pcs"}</td><td class="text-end">{fmtCur(it.price ?? it.unitPrice, pi.currency)}</td><td class="text-end fw-semibold">{fmtCur(it.total, pi.currency)}</td></tr>
+                      <tr><td>{it.item}{#if it.categoryName}<div class="text-muted small">{it.categoryName}</div>{/if}</td><td class="text-center">{it.quantity}</td><td class="text-center">{it.unit || "Pcs"}</td><td class="text-end">{fmtCur(it.price ?? it.unitPrice, pi.currency)}</td><td class="text-end fw-semibold">{fmtCur(it.total, pi.currency)}</td></tr>
                     {/each}
                   </tbody>
                 </table>
@@ -1012,7 +1015,11 @@
                     {#each items as item, i}
                       <tr>
                         <td class="text-center text-muted small align-middle">{i+1}</td>
-                        <td class="p-1"><input type="text" class="form-control form-control-sm border-0 shadow-none" bind:value={item.item} placeholder="Item description" /></td>
+                        <td class="p-1">
+                          <input type="text" class="form-control form-control-sm border-0 shadow-none" bind:value={item.item} placeholder="Item description" />
+                          <PiItemCategorySelect bind:categoryId={item.categoryId} bind:categoryName={item.categoryName}
+                            selectClass="form-select form-select-sm mt-1" />
+                        </td>
                         <td class="p-1"><input type="number" class="form-control form-control-sm border-0 shadow-none text-center" min="0" bind:value={item.quantity} on:input={() => updateItemTotal(i)} /></td>
                         <td class="p-1"><select class="form-select form-select-sm border-0 shadow-none" bind:value={item.unit}>{#each unitOptions as u}<option>{u}</option>{/each}</select></td>
                         <td class="p-1"><input type="number" class="form-control form-control-sm border-0 shadow-none text-end" min="0" step="0.01" bind:value={item.unitPrice} on:input={() => updateItemTotal(i)} /></td>

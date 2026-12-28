@@ -1,5 +1,5 @@
 <script>
-  import { onMount } from "svelte";
+  import { onMount, onDestroy } from "svelte";
   import jQuery from "jquery";
   import { goto } from "$app/navigation";
   import { clearUser, setUser } from "../../stores/userStore";
@@ -13,10 +13,9 @@
   import { API_ROUTES } from "$lib/constants/apiRoutes";
   import DynamicDataTable from "$lib/components/DynamicDataTable.svelte";
   import { statusNamesStore } from "$lib/stores/statusNames";
-  import { settingStore, usersAllStore } from "$lib/stores/dataStores";
+  import { settingStore } from "$lib/stores/dataStores";
   import { get } from "svelte/store";
   import { page } from "$app/stores";
-  import { showToast } from "$lib/stores/uiToast";
 
   let setting;
 
@@ -373,48 +372,29 @@
       }
     });
   };
-  const setOnlineStatus = () => {
-    updateOnlineStatus(!setting?.onlineStatus);
-  };
 
-  const updateOnlineStatus = (onlineStatus) => {
-    Swal.fire({
+  async function toggleOnlineStatus() {
+    const onlineStatus = !setting?.onlineStatus;
+    const result = await Swal.fire({
       title: "Update Online Status",
       text: `Are you sure you want to set employee login to "${onlineStatus ? "Online" : "Offline"}"?`,
       icon: "question",
       showCancelButton: true,
       confirmButtonText: "Yes, update",
-    }).then(async (result) => {
-      if (!result.isConfirmed) return;
-
-      try {
-        const data = await authApiFetch(`${API_ROUTES.SETTING}/online-status`, {
-          method: "PUT",
-          data: { status: onlineStatus },
-        });
-        setting = data.data;
-        settingStore.set(data.data);
-
-        Swal.fire("Success!", data.message, "success");
-      } catch (err) {
-        Swal.fire("Error", errorHandle(err), "error");
-      }
     });
-  };
+    if (!result.isConfirmed) return;
 
-  function emergencyActive() {
-    return (
-      !!setting?.emergencyLoginEnabled ||
-      (Array.isArray(setting?.emergencyLoginUserIds) &&
-        setting.emergencyLoginUserIds.length > 0)
-    );
-  }
-
-  function emergencyButtonLabel() {
-    if (setting?.emergencyLoginEnabled) return "Emergency ON";
-    const n = setting?.emergencyLoginUserIds?.length || 0;
-    if (n > 0) return `Emergency (${n})`;
-    return "Allow login";
+    try {
+      const data = await authApiFetch(`${API_ROUTES.SETTING}/online-status`, {
+        method: "PUT",
+        data: { status: onlineStatus },
+      });
+      setting = data.data;
+      settingStore.set(data.data);
+      Swal.fire("Success!", data.message, "success");
+    } catch (err) {
+      errorHandle(err);
+    }
   }
 
   function escapeHtml(str) {
@@ -425,183 +405,62 @@
       .replace(/"/g, "&quot;");
   }
 
-  async function openEmergencyLoginDialog() {
-    const selected = new Set(
-      (setting?.emergencyLoginUserIds || []).map((id) => Number(id)),
-    );
-    const modeAll = !!setting?.emergencyLoginEnabled;
+  let timerText = "";
+  let intervalId;
+  let scheduleIntervalId;
+  let sessionEndsAt = null;
+  let checkingExpiry = false;
+  let headerDestroyed = false;
 
-    // Open immediately (no wait → no delayed “pop” jerk)
-    const result = await Swal.fire({
-      title: "Emergency employee login",
-      html: `
-        <p class="emg-swal-hint">
-          Login is locked. Choose who may sign in until you turn this off.
-        </p>
-        <div class="emg-swal-modes">
-          <label class="emg-swal-mode">
-            <input type="radio" name="emg-mode" value="all" ${modeAll ? "checked" : ""} />
-            Allow all employees
-          </label>
-          <label class="emg-swal-mode">
-            <input type="radio" name="emg-mode" value="specific" ${!modeAll ? "checked" : ""} />
-            Allow specific employees
-          </label>
-        </div>
-        <div id="emg-user-list" class="emg-swal-list" style="${!modeAll ? "" : "opacity:0.45;pointer-events:none;"}">
-          <p class="emg-swal-loading">Loading employees…</p>
-        </div>
-      `,
-      showCancelButton: true,
-      showDenyButton: emergencyActive(),
-      confirmButtonText: "Save",
-      denyButtonText: "Disable all",
-      denyButtonColor: "#dc3545",
-      width: 480,
-      heightAuto: false,
-      scrollbarPadding: false,
-      focusConfirm: false,
-      allowOutsideClick: () => !Swal.isLoading(),
-      showClass: { popup: "swal2-show emg-swal-show" },
-      hideClass: { popup: "swal2-hide" },
-      customClass: {
-        popup: "emg-swal-popup",
-        htmlContainer: "emg-swal-html",
-      },
-      didOpen: async () => {
-        const list = document.getElementById("emg-user-list");
-        const radios = document.querySelectorAll('input[name="emg-mode"]');
-        const syncListState = () => {
-          const specific = document.querySelector(
-            'input[name="emg-mode"][value="specific"]',
-          )?.checked;
-          if (list) {
-            list.style.opacity = specific ? "1" : "0.45";
-            list.style.pointerEvents = specific ? "auto" : "none";
-          }
-        };
-        radios.forEach((r) => r.addEventListener("change", syncListState));
+  async function fetchSessionEnd() {
+    const data = await authApiFetch("/auth/login-schedule");
+    if (headerDestroyed) return;
+    if (data?.allowed === false && sessionEndsAt) {
+      stopSessionTimer();
+      sessionEndsAt = null;
+      timerText = "";
+      sessionCompleted();
+      return;
+    }
+    // Align with the server clock so a skewed device clock does not end the session early
+    sessionEndsAt = data?.endsAt ? Date.now() + (data.endsAt - data.serverNow) : null;
+    if (!sessionEndsAt) timerText = "";
+  }
 
-        let users = [];
-        try {
-          const cached = get(usersAllStore);
-          if (cached?.length) {
-            users = cached;
-          } else {
-            const data = await authApiFetch(`${API_ROUTES.USER}/all`);
-            users = Array.isArray(data) ? data : data?.data ?? data?.users ?? [];
-            if (users?.length) usersAllStore.set(users);
-          }
-        } catch (err) {
-          if (list) {
-            list.innerHTML = `<p class="emg-swal-loading">${escapeHtml(errorHandle(err) || "Failed to load users")}</p>`;
-          }
-          return;
-        }
-
-        if (!list) return;
-        list.innerHTML =
-          users
-            .map((u) => {
-              const id = Number(u.id);
-              const checked = selected.has(id) ? "checked" : "";
-              const role = escapeHtml(u.role || "");
-              const name = escapeHtml(u.name || "User");
-              return `<label class="emg-swal-user">
-                <input type="checkbox" class="emg-user" value="${id}" ${checked} />
-                <span><strong>${name}</strong> <span class="emg-swal-role">(${role})</span></span>
-              </label>`;
-            })
-            .join("") || `<p class="emg-swal-loading">No employees found.</p>`;
-        syncListState();
-      },
-      preConfirm: () => {
-        const mode =
-          document.querySelector('input[name="emg-mode"]:checked')?.value ||
-          "specific";
-        if (mode === "all") return { mode: "all" };
-        const ids = [...document.querySelectorAll(".emg-user:checked")].map(
-          (el) => Number(el.value),
-        );
-        if (!ids.length) {
-          Swal.showValidationMessage(
-            "Select at least one employee, or choose Allow all.",
-          );
-          return false;
-        }
-        return { mode: "specific", userIds: ids };
-      },
-    });
-
-    const toastOk = (msg) =>
-      showToast({ type: "success", message: msg, duration: 2800 });
-
-    if (result.isDenied) {
-      try {
-        const data = await authApiFetch(`${API_ROUTES.SETTING}/emergency-login`, {
-          method: "PUT",
-          data: { enabled: false },
-        });
-        setting = data.data;
-        settingStore.set(data.data);
-        toastOk(data.message);
-      } catch (err) {
-        showToast({ type: "error", message: errorHandle(err) || "Failed to update" });
-      }
+  async function tickSessionTimer() {
+    if (!sessionEndsAt || checkingExpiry) return;
+    const remainingSeconds = Math.ceil((sessionEndsAt - Date.now()) / 1000);
+    if (remainingSeconds > 600) {
+      timerText = "";
+      return;
+    }
+    if (remainingSeconds > 0) {
+      updateDisplay(remainingSeconds);
       return;
     }
 
-    if (!result.isConfirmed || !result.value) return;
-
+    // Re-check in case an admin extended the schedule
+    checkingExpiry = true;
     try {
-      let data;
-      if (result.value.mode === "all") {
-        data = await authApiFetch(`${API_ROUTES.SETTING}/emergency-login`, {
-          method: "PUT",
-          data: { enabled: true },
-        });
-      } else {
-        data = await authApiFetch(
-          `${API_ROUTES.SETTING}/emergency-login-users`,
-          {
-            method: "PUT",
-            data: { userIds: result.value.userIds },
-          },
-        );
-      }
-      setting = data.data;
-      settingStore.set(data.data);
-      toastOk(data.message);
-    } catch (err) {
-      showToast({ type: "error", message: errorHandle(err) || "Failed to update" });
+      await fetchSessionEnd();
+    } catch (_) {
+      // Retry shortly
+      timerText = "";
+      if (sessionEndsAt) sessionEndsAt = Date.now() + 15000;
+    } finally {
+      checkingExpiry = false;
     }
   }
 
-  let timerText = "";
-  let intervalId;
-
-  // Convert IST offset manually (IST = UTC+5:30)
-  function getISTDate() {
-    const now = new Date();
-    const utc = now.getTime() + now.getTimezoneOffset() * 60000;
-    return new Date(utc + 5.5 * 60 * 60 * 1000);
+  function stopSessionTimer() {
+    clearInterval(intervalId);
+    clearInterval(scheduleIntervalId);
   }
 
-  function startCountdown(remainingSeconds) {
-    updateDisplay(remainingSeconds);
-
-    intervalId = setInterval(() => {
-      remainingSeconds--;
-
-      if (remainingSeconds < 0) {
-        clearInterval(intervalId);
-        timerText = "";
-        sessionCompleted();
-      } else {
-        updateDisplay(remainingSeconds);
-      }
-    }, 1000);
-  }
+  onDestroy(() => {
+    headerDestroyed = true;
+    stopSessionTimer();
+  });
 
   function updateDisplay(seconds) {
     const minutes = Math.floor(seconds / 60)
@@ -612,37 +471,14 @@
   }
 
   function checkAndStartTimer() {
-    if (isImpersonating()) {
-      timerText = "";
-      return;
-    }
-    const now = getISTDate();
+    timerText = "";
+    if (!currentUser || isImpersonating() || currentUser.role === "master") return;
 
-    const year = now.getFullYear();
-    const month = now.getMonth();
-    const date = now.getDate();
-
-    // Use per-user loginEndTime if set, otherwise fall back to global default 18:10
-    const endTimeStr = currentUser?.loginEndTime || "18:10";
-    const [endH, endM] = endTimeStr.split(":").map(Number);
-
-    // Warning starts 10 minutes before loginEndTime
-    const warnH = endM >= 10 ? endH : endH - 1;
-    const warnM = endM >= 10 ? endM - 10 : endM + 50;
-
-    // Convert to UTC for comparison (IST = UTC+5:30)
-    const warnTime = new Date(
-      Date.UTC(year, month, date, warnH - 5, warnM - 30),
-    );
-    const endTime = new Date(Date.UTC(year, month, date, endH - 5, endM - 30));
-
-    if (now >= warnTime && now < endTime) {
-      const remainingMillis = endTime.getTime() - now.getTime();
-      const remainingSeconds = Math.floor(remainingMillis / 1000);
-      startCountdown(remainingSeconds);
-    } else {
-      timerText = "";
-    }
+    // Warning starts 10 minutes before the active login period ends
+    const refresh = () => fetchSessionEnd().catch(() => {});
+    refresh();
+    scheduleIntervalId = setInterval(refresh, 60000);
+    intervalId = setInterval(tickSessionTimer, 1000);
   }
 
   function sessionCompleted() {
@@ -829,9 +665,6 @@
   ];
 
   let actions = [];
-
-  let reactive = 0;
-  $: [setting], reactive++;
 </script>
 
 <!-- Header -->
@@ -992,48 +825,22 @@
         </button>
       </div> -->
       {#if currentUser?.role === "master"}
-        {#key reactive}
-          <div class="header-item header-login-ctrls">
-            {#if !setting?.onlineStatus}
-              <button
-                type="button"
-                class="header-login-btn"
-                class:is-emergency={emergencyActive()}
-                class:is-locked={!emergencyActive()}
-                on:click={() => openEmergencyLoginDialog()}
-                title={emergencyActive()
-                  ? "Emergency login active — click to manage"
-                  : "Login locked — click to allow emergency employee login"}
-              >
-                {#if emergencyActive()}
-                  <i class="ti ti-alert-triangle-filled"></i>
-                  <span>{emergencyButtonLabel()}</span>
-                {:else}
-                  <i class="ti ti-lock"></i>
-                  <span>Allow login</span>
-                {/if}
-              </button>
-            {/if}
-            <button
-              type="button"
-              class="header-login-btn"
-              class:is-online={!!setting?.onlineStatus}
-              class:is-offline={!setting?.onlineStatus}
-              on:click={() => setOnlineStatus()}
-              title={setting?.onlineStatus
-                ? "Employee login Online — click to go Offline"
-                : "Employee login Offline — click to go Online"}
-            >
-              {#if setting?.onlineStatus}
-                <i class="ti ti-circle-filled"></i>
-                <span>Online</span>
-              {:else}
-                <i class="ti ti-circle"></i>
-                <span>Offline</span>
-              {/if}
-            </button>
-          </div>
-        {/key}
+        <div class="header-item header-login-ctrls">
+          <button
+            type="button"
+            class="header-login-btn"
+            class:is-online={!!setting?.onlineStatus}
+            class:is-offline={!setting?.onlineStatus}
+            disabled={!setting}
+            on:click={toggleOnlineStatus}
+            title={setting?.onlineStatus
+              ? "Employee login Online — click to go Offline"
+              : "Employee login Offline — click to go Online"}
+          >
+            <i class={setting?.onlineStatus ? "ti ti-circle-filled" : "ti ti-circle"}></i>
+            <span>{setting?.onlineStatus ? "Online" : "Offline"}</span>
+          </button>
+        </div>
       {/if}
 
       <!-- Notification Dropdown -->
@@ -1443,7 +1250,7 @@
     object-fit: cover;
   }
 
-  /* Master: login lock / emergency / online controls */
+  /* Master: online / offline switch */
   .header-login-ctrls {
     display: inline-flex;
     align-items: center;
@@ -1482,17 +1289,6 @@
     font-size: 12px;
     font-weight: 600;
     line-height: 1;
-  }
-
-  .header-login-btn.is-locked {
-    color: #b42318;
-    background: #fef3f2;
-    border-color: #fecdca;
-  }
-
-  .header-login-btn.is-locked:hover {
-    background: #fee4e2;
-    border-color: #fda29b;
   }
 
   .header-login-btn.is-emergency {
@@ -1535,77 +1331,6 @@
     .header-login-btn {
       padding: 0 8px;
       min-width: var(--header-control-h, 32px);
-    }
-  }
-
-  /* Emergency Swal — fixed height list so popup doesn’t resize/jerk */
-  :global(.emg-swal-popup) {
-    padding: 1.25rem 1.25rem 1rem !important;
-  }
-  :global(.emg-swal-html) {
-    margin: 0 !important;
-    padding: 0 !important;
-    overflow: visible !important;
-  }
-  :global(.emg-swal-hint) {
-    font-size: 13px;
-    margin: 0 0 12px;
-    text-align: left;
-    color: #555;
-  }
-  :global(.emg-swal-modes) {
-    text-align: left;
-    margin-bottom: 10px;
-  }
-  :global(.emg-swal-mode) {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 6px;
-    font-size: 13px;
-    cursor: pointer;
-  }
-  :global(.emg-swal-list) {
-    height: 240px;
-    max-height: 240px;
-    overflow: auto;
-    border: 1px solid #e5e5e5;
-    border-radius: 6px;
-    padding: 4px 8px;
-    text-align: left;
-    box-sizing: border-box;
-  }
-  :global(.emg-swal-user) {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 6px 4px;
-    border-bottom: 1px solid #eee;
-    cursor: pointer;
-    font-size: 13px;
-    text-align: left;
-  }
-  :global(.emg-swal-role) {
-    color: #888;
-    font-size: 11px;
-  }
-  :global(.emg-swal-loading) {
-    font-size: 12px;
-    color: #888;
-    margin: 12px 0;
-    text-align: center;
-  }
-  :global(.emg-swal-show) {
-    animation: emg-swal-in 0.18s ease-out;
-  }
-  @keyframes emg-swal-in {
-    from {
-      opacity: 0;
-      transform: scale(0.98) translateY(-4px);
-    }
-    to {
-      opacity: 1;
-      transform: scale(1) translateY(0);
     }
   }
 

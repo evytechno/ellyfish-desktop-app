@@ -8,6 +8,29 @@
   import Loader from "$lib/components/Loader.svelte";
   import { onMount } from "svelte";
   import { checkAuth } from "$lib/utils/auth";
+  import LoginScheduleEditor from "$lib/components/LoginScheduleEditor.svelte";
+  import {
+    canManageLoginSchedule,
+    formatLoginDays,
+    formatLoginException,
+    istToday,
+    loadLoginDays,
+    loadLoginExceptions,
+    serializeLoginDays,
+    serializeLoginExceptions,
+    validateLoginSchedule,
+  } from "$lib/utils/loginSchedule";
+
+  // Quick-edit modal for one user's schedule, or bulk login days for selected users
+  let scheduleModal = null;
+  let scheduleStart = "";
+  let scheduleEnd = "";
+  let scheduleDays = [];
+  let scheduleExceptions = [];
+  let scheduleError = "";
+  let scheduleSaving = false;
+  let slotAction = "add";
+  let existingSlots = [];
 
   let selectedUserIds = new Set();
   let sendingWarning = false;
@@ -147,9 +170,16 @@
         const badge = isCustom
           ? `<span class="badge bg-success ms-1" style="font-size:10px;">Custom</span>`
           : `<span class="badge bg-secondary ms-1" style="font-size:10px;">Default</span>`;
-        return `<div class="flex items-center gap-1 cursor-pointer updateLoginTime" data-id="${row.id}">
-          <i class="ti ti-clock text-primary fs-14"></i>
-          <span class="text-primary">${start} – ${end}</span>${badge}
+        const extras = loadLoginExceptions(row.loginExceptions).length;
+        const extraBadge = extras
+          ? `<span class="badge bg-info ms-1" style="font-size:10px;">+${extras} extra</span>`
+          : "";
+        return `<div class="cursor-pointer updateLoginTime" data-id="${row.id}">
+          <div class="flex items-center gap-1">
+            <i class="ti ti-clock text-primary fs-14"></i>
+            <span class="text-primary">${start} – ${end}</span>${badge}
+          </div>
+          <div class="text-muted" style="font-size:11px;">${formatLoginDays(row.loginDays)}${extraBadge}</div>
         </div>`;
       },
     },
@@ -293,56 +323,120 @@
     }
   }
 
-  async function changeLoginTime(id) {
+  function changeLoginTime(id) {
     const user = users.find((u) => u.id === Number(id));
     if (!user) return;
+    if (!canManageLoginSchedule(currentUser, user.id)) {
+      Swal.fire("Not allowed", "You cannot change your own login schedule.", "warning");
+      return;
+    }
+    scheduleStart = user.loginStartTime || "09:00";
+    scheduleEnd = user.loginEndTime || "18:10";
+    scheduleDays = loadLoginDays(user.loginDays);
+    scheduleExceptions = loadLoginExceptions(user.loginExceptions);
+    scheduleError = "";
+    scheduleModal = { user };
+  }
 
-    const { value: formValues, isConfirmed } = await Swal.fire({
-      title: `Login Window — ${user.name}`,
-      html: `
-        <div class="text-start mb-3">
-          <label class="form-label fw-semibold">Login Start Time</label>
-          <input id="swal-start" type="time" class="form-control"
-            value="${user.loginStartTime || '09:00'}" />
-        </div>
-        <div class="text-start">
-          <label class="form-label fw-semibold">Login End Time</label>
-          <input id="swal-end" type="time" class="form-control"
-            value="${user.loginEndTime || '18:10'}" />
-        </div>`,
-      showCancelButton: true,
-      confirmButtonText: "Save",
-      cancelButtonText: "Cancel",
-      confirmButtonColor: "#28a745",
-      focusConfirm: false,
-      preConfirm: () => {
-        const start = document.getElementById("swal-start").value;
-        const end   = document.getElementById("swal-end").value;
-        return {
-          loginStartTime: (start && start !== '09:00') ? start : null,
-          loginEndTime:   (end   && end   !== '18:10') ? end   : null,
-        };
-      },
-    });
+  function openBulkLoginDays() {
+    const ids = [...selectedUserIds].filter((id) => canManageLoginSchedule(currentUser, id));
+    if (!ids.length) {
+      Swal.fire("Not allowed", "Select users whose login days you can change.", "warning");
+      return;
+    }
+    scheduleDays = loadLoginDays(null);
+    scheduleExceptions = [];
+    scheduleError = "";
+    scheduleModal = { ids };
+  }
 
-    if (!isConfirmed) return;
+  function openBulkLoginSlots() {
+    const ids = [...selectedUserIds].filter((id) => canManageLoginSchedule(currentUser, id));
+    if (!ids.length) {
+      Swal.fire("Not allowed", "Select users whose login slots you can change.", "warning");
+      return;
+    }
+    const seen = new Map();
+    for (const user of users) {
+      if (!ids.includes(user.id)) continue;
+      for (const slot of loadLoginExceptions(user.loginExceptions)) {
+        seen.set(formatLoginException(slot), slot);
+      }
+    }
+    existingSlots = [...seen.values()].sort((a, b) =>
+      `${a.date}${a.startTime}`.localeCompare(`${b.date}${b.startTime}`),
+    );
+    scheduleDays = loadLoginDays(null);
+    scheduleError = "";
+    setSlotAction("add");
+    scheduleModal = { ids, slots: true };
+  }
 
+  function setSlotAction(action) {
+    slotAction = action;
+    scheduleError = "";
+    scheduleExceptions = action === "add" ? [{ date: istToday(), startTime: "", endTime: "" }] : [];
+  }
+
+  function pickExistingSlot(slot) {
+    const label = formatLoginException(slot);
+    if (scheduleExceptions.some((s) => s.date && formatLoginException(s) === label)) return;
+    scheduleExceptions = [...scheduleExceptions, { ...slot }];
+  }
+
+  async function saveSchedule() {
+    scheduleError = validateLoginSchedule(scheduleDays, scheduleExceptions);
+    if (!scheduleError && scheduleModal.slots && !scheduleExceptions.length) {
+      scheduleError = "Add at least one login slot.";
+    }
+    if (scheduleError) return;
+    scheduleSaving = true;
     try {
-      Swal.showLoading();
-      await authApiFetch(`${API_ROUTES.USER}/${id}`, {
-        method: "PUT",
-        data: JSON.stringify(formValues),
-      });
-
-      users = users.map((u) =>
-        u.id === Number(id)
-          ? { ...u, loginStartTime: formValues.loginStartTime, loginEndTime: formValues.loginEndTime }
-          : u
-      );
-
-      Swal.fire("Saved!", "Login window updated successfully.", "success");
+      if (scheduleModal.slots) {
+        const result = await authApiFetch(`${API_ROUTES.USER}/login-slots`, {
+          method: "POST",
+          data: {
+            userIds: scheduleModal.ids,
+            slots: serializeLoginExceptions(scheduleExceptions),
+            action: slotAction,
+          },
+        });
+        const updated = new Map(result.data.map((u) => [u.id, u.loginExceptions]));
+        users = users.map((u) => (updated.has(u.id) ? { ...u, loginExceptions: updated.get(u.id) } : u));
+        scheduleModal = null;
+        selectedUserIds = new Set();
+        Swal.fire(result.updated ? "Saved!" : "No changes", result.message, result.updated ? "success" : "info");
+      } else if (scheduleModal.user) {
+        const { user } = scheduleModal;
+        const values = {
+          loginStartTime: scheduleStart && scheduleStart !== "09:00" ? scheduleStart : null,
+          loginEndTime: scheduleEnd && scheduleEnd !== "18:10" ? scheduleEnd : null,
+          loginDays: serializeLoginDays(scheduleDays),
+          loginExceptions: serializeLoginExceptions(scheduleExceptions),
+        };
+        await authApiFetch(`${API_ROUTES.USER}/${user.id}`, { method: "PUT", data: values });
+        users = users.map((u) => (u.id === user.id ? { ...u, ...values } : u));
+        scheduleModal = null;
+        Swal.fire("Saved!", "Login window updated successfully.", "success");
+      } else {
+        const loginDays = serializeLoginDays(scheduleDays);
+        const saved = new Set();
+        try {
+          for (const id of scheduleModal.ids) {
+            await authApiFetch(`${API_ROUTES.USER}/${id}`, { method: "PUT", data: { loginDays } });
+            saved.add(id);
+          }
+        } finally {
+          users = users.map((u) => (saved.has(u.id) ? { ...u, loginDays } : u));
+        }
+        scheduleModal = null;
+        selectedUserIds = new Set();
+        Swal.fire("Saved!", `Login days updated for ${saved.size} user(s).`, "success");
+      }
     } catch (err) {
-      Swal.fire("Error", errorHandle(err), "error");
+      errorHandle(err);
+    } finally {
+      scheduleSaving = false;
     }
   }
 
@@ -510,6 +604,16 @@
                 </button>
               </div>
             {/if}
+            {#if selectedUserIds.size > 0 && canManageLoginSchedule(currentUser)}
+              <button class="btn btn-outline-primary" on:click={openBulkLoginDays}>
+                <i class="ti ti-calendar-week me-1"></i>
+                Set Login Days ({selectedUserIds.size})
+              </button>
+              <button class="btn btn-outline-primary" on:click={openBulkLoginSlots}>
+                <i class="ti ti-calendar-plus me-1"></i>
+                Add Login Slot ({selectedUserIds.size})
+              </button>
+            {/if}
             {#if currentUser?.role === "master" || currentUser?.role === "admin"}
               <button
                 class="btn btn-danger"
@@ -557,3 +661,89 @@
   </div>
   <!-- End Content -->
 </div>
+
+{#if scheduleModal}
+  <div class="schedule-backdrop">
+    <div class="schedule-dialog" role="dialog" aria-modal="true" aria-label="Login schedule">
+      <h5 class="mb-3">
+        {#if scheduleModal.user}
+          Login Window — {scheduleModal.user.name}
+        {:else if scheduleModal.slots}
+          Login Slots — {scheduleModal.ids.length} user(s)
+        {:else}
+          Set Login Days — {scheduleModal.ids.length} user(s)
+        {/if}
+      </h5>
+      {#if scheduleModal.user}
+        <div class="grid grid-cols-2 gap-3 mb-3">
+          <div>
+            <label class="form-label" for="schedule-start">Login Start Time</label>
+            <input id="schedule-start" type="time" class="form-control" bind:value={scheduleStart} />
+          </div>
+          <div>
+            <label class="form-label" for="schedule-end">Login End Time</label>
+            <input id="schedule-end" type="time" class="form-control" bind:value={scheduleEnd} />
+          </div>
+        </div>
+      {/if}
+      {#if scheduleModal.slots}
+        <div class="btn-group mb-3" role="group" aria-label="Slot action">
+          <button type="button" class="btn btn-sm {slotAction === 'add' ? 'btn-primary' : 'btn-outline-primary'}" on:click={() => setSlotAction("add")}>Add</button>
+          <button type="button" class="btn btn-sm {slotAction === 'remove' ? 'btn-primary' : 'btn-outline-primary'}" on:click={() => setSlotAction("remove")}>Remove</button>
+        </div>
+        {#if slotAction === "remove" && existingSlots.length}
+          <div class="d-flex flex-wrap gap-2 mb-3">
+            {#each existingSlots as slot}
+              <button type="button" class="btn btn-sm btn-light border" on:click={() => pickExistingSlot(slot)}>
+                {formatLoginException(slot)}
+              </button>
+            {/each}
+          </div>
+        {/if}
+        <LoginScheduleEditor
+          bind:exceptions={scheduleExceptions}
+          showDays={false}
+          hint={slotAction === "add"
+            ? "These slots will be added to every selected user. Their existing slots stay."
+            : "Matching slots will be removed from every selected user."}
+          error={scheduleError}
+        />
+      {:else}
+        <LoginScheduleEditor
+          bind:days={scheduleDays}
+          bind:exceptions={scheduleExceptions}
+          showExceptions={!!scheduleModal.user}
+          error={scheduleError}
+        />
+      {/if}
+      <div class="d-flex justify-content-end gap-2 mt-4">
+        <button type="button" class="btn btn-light" disabled={scheduleSaving} on:click={() => (scheduleModal = null)}>Cancel</button>
+        <button type="button" class="btn btn-success" disabled={scheduleSaving} on:click={saveSchedule}>
+          {scheduleSaving ? "Saving..." : scheduleModal.slots && slotAction === "remove" ? "Remove" : "Save"}
+        </button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+<style>
+  .schedule-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1050;
+    background: rgba(0, 0, 0, 0.45);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+  }
+  .schedule-dialog {
+    background: #fff;
+    border-radius: 8px;
+    padding: 20px;
+    width: 100%;
+    max-width: 620px;
+    max-height: 90vh;
+    overflow-y: auto;
+  }
+</style>

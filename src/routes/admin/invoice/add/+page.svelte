@@ -12,6 +12,8 @@
   import QuillEditor from "$lib/components/QuillEditor.svelte";
   import { checkAuth } from "$lib/utils/auth";
   import { get } from "svelte/store";
+  import PiItemCategorySelect from "$lib/components/PiItemCategorySelect.svelte";
+  const defaultCategory = { categoryId: null, categoryName: null };
 
   let loadingData = true;
   let loading = false;
@@ -112,7 +114,7 @@
   }
 
   function addItem() {
-    items = [...items, { item: "", quantity: 1, unit: "Pcs", unitPrice: 0, hsCode: "", total: 0 }];
+    items = [...items, { item: "", quantity: 1, unit: "Pcs", unitPrice: 0, hsCode: "", total: 0, ...defaultCategory }];
   }
   function removeItem(i) { items = items.filter((_, idx) => idx !== i); }
   function addExtraItem() { extraItems = [...extraItems, { item: "", total: 0, taxable: true }]; }
@@ -708,6 +710,7 @@
                   <thead class="table-light">
                     <tr>
                       <th class="px-3 py-2 text-center" style="width:45px">S.No</th>
+                      <th class="px-3 py-2" style="width:1%">Category</th>
                       <th class="px-3 py-2" style="min-width:200px">Item Description</th>
                       <th class="px-3 py-2 text-center" style="width:70px">Qty</th>
                       <th class="px-3 py-2 text-center" style="width:100px">Unit</th>
@@ -721,6 +724,10 @@
                     {#each items as item, i}
                       <tr id="field-item-{i}">
                         <td class="px-3 py-2 text-center text-muted small align-middle">{i + 1}</td>
+                        <td class="px-2 py-1" style="width:1%">
+                          <PiItemCategorySelect bind:categoryId={item.categoryId} bind:categoryName={item.categoryName}
+                            selectClass="form-select form-select-sm border-0 shadow-none" fitContent />
+                        </td>
                         <td class="px-2 py-1">
                           <input type="text" class="form-control form-control-sm border-0 shadow-none"
                             bind:value={item.item} placeholder="Describe the item clearly" />
@@ -756,7 +763,7 @@
                   </tbody>
                   <tfoot class="table-light">
                     <tr>
-                      <td colspan="6" class="px-3 py-2 text-end fw-semibold text-muted">Items Subtotal</td>
+                      <td colspan="7" class="px-3 py-2 text-end fw-semibold text-muted">Items Subtotal</td>
                       <td class="px-3 py-2 text-end fw-bold">{itemsSubtotal.toFixed(2)}</td>
                       <td></td>
                     </tr>

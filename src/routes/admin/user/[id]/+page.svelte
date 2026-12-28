@@ -7,6 +7,8 @@
   import Swal from "sweetalert2";
   import Loader from "$lib/components/Loader.svelte";
   import { checkAuth } from "$lib/utils/auth";
+  import { formatLoginDays, formatLoginException, loadLoginExceptions } from "$lib/utils/loginSchedule";
+  $: upcomingExceptions = loadLoginExceptions(user?.loginExceptions);
   let loadingData = true;
 
   let errorMessage = "";
@@ -230,6 +232,31 @@
                     {/if}
                   </p>
                 </div>
+                <div class="d-flex align-items-center mb-2">
+                  <span
+                    class="avatar avatar-xs bg-light p-0 flex-shrink-0 rounded-circle text-dark me-2"
+                  >
+                    <i class="ti ti-calendar-week fs-14"></i>
+                  </span>
+                  <p class="mb-0">
+                    Login Days: <strong>{formatLoginDays(user?.loginDays)}</strong>
+                  </p>
+                </div>
+                {#if upcomingExceptions.length}
+                  <div class="d-flex align-items-start mb-2">
+                    <span
+                      class="avatar avatar-xs bg-light p-0 flex-shrink-0 rounded-circle text-dark me-2"
+                    >
+                      <i class="ti ti-calendar-plus fs-14"></i>
+                    </span>
+                    <div>
+                      Extra Login:
+                      {#each upcomingExceptions as slot}
+                        <div><strong>{formatLoginException(slot)} IST</strong></div>
+                      {/each}
+                    </div>
+                  </div>
+                {/if}
                 <div class="d-flex align-items-center">
                   <span
                     class="avatar avatar-xs bg-light p-0 flex-shrink-0 rounded-circle text-dark me-2"

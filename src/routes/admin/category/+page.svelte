@@ -7,7 +7,7 @@
   import { errorHandle } from "$lib/utils/errorHandle";
   import Loader from "$lib/components/Loader.svelte";
   import { checkAuth } from "$lib/utils/auth";
-  import { categoryLevelLabel } from "$lib/utils/categoryTree";
+  import { categoryLevelLabel, flattenCategoryTree } from "$lib/utils/categoryTree";
   import { onMount } from "svelte";
   let loadingData = true;
 
@@ -29,6 +29,7 @@
       return;
     }
     fetchCategories();
+    loadFilterOptions();
     setTimeout(() => {
       firstLoad = true;
     }, 500);
@@ -41,7 +42,7 @@
     debounceRefreshTimeout = setTimeout(async () => {
       refresh = true;
       try {
-        await Promise.all([fetchCategories()]);
+        await Promise.all([fetchCategories(), loadFilterOptions()]);
       } catch (error) {
       } finally {
         refresh = false;
@@ -58,6 +59,40 @@
   let rowsPerPage = 10;
   let totalItems = 0;
   let searchTerm = "";
+  let levelFilter = "";
+  let parentFilter = "";
+  let parentOptions = [];
+  let levelOptions = [1, 2, 3];
+
+  async function loadFilterOptions() {
+    try {
+      const tree = await authApiFetch(`${API_ROUTES.CATEGORY}/all`);
+      const rows = flattenCategoryTree(Array.isArray(tree) ? tree : []);
+      const withChildren = new Set();
+      const walk = (nodes) => {
+        for (const node of nodes || []) {
+          if (node.children?.length) {
+            withChildren.add(node.id);
+            walk(node.children);
+          }
+        }
+      };
+      walk(Array.isArray(tree) ? tree : []);
+      parentOptions = rows.filter((r) => withChildren.has(r.id));
+      const maxLevel = Math.max(3, ...rows.map((r) => r.level));
+      levelOptions = Array.from({ length: maxLevel }, (_, i) => i + 1);
+    } catch (_) {}
+  }
+
+  function applyFilters() {
+    currentPage = 1;
+  }
+
+  function clearFilters() {
+    levelFilter = "";
+    parentFilter = "";
+    currentPage = 1;
+  }
   let columns = [
     {
       key: "name",
@@ -116,6 +151,8 @@
       if (trashBin) {
         query.append("withDeleted", trashBin);
       }
+      if (levelFilter) query.append("level", levelFilter);
+      if (parentFilter) query.append("parentId", parentFilter);
 
       const data = await authApiFetch(
         `${API_ROUTES.CATEGORY}?${query.toString()}`,
@@ -164,7 +201,7 @@
     });
   }
 
-  $: [searchTerm, currentPage, rowsPerPage, trashBin], checkFetchRecord();
+  $: [searchTerm, currentPage, rowsPerPage, trashBin, levelFilter, parentFilter], checkFetchRecord();
 
   function checkFetchRecord() {
     if (firstLoad) {
@@ -250,6 +287,31 @@
         {/if}
       </div>
       <div class="card-body">
+        <div class="d-flex align-items-end gap-3 flex-wrap mb-3">
+          <div style="min-width:180px">
+            <label class="form-label small mb-1" for="category-level-filter">Level</label>
+            <select id="category-level-filter" class="form-select form-select-sm" bind:value={levelFilter} on:change={applyFilters}>
+              <option value="">All levels</option>
+              {#each levelOptions as level}
+                <option value={String(level)}>{categoryLevelLabel(level)}</option>
+              {/each}
+            </select>
+          </div>
+          <div style="min-width:240px">
+            <label class="form-label small mb-1" for="category-parent-filter">Parent</label>
+            <select id="category-parent-filter" class="form-select form-select-sm" bind:value={parentFilter} on:change={applyFilters}>
+              <option value="">All parents</option>
+              {#each parentOptions as parent (parent.id)}
+                <option value={String(parent.id)}>{parent.path}</option>
+              {/each}
+            </select>
+          </div>
+          {#if levelFilter || parentFilter}
+            <button type="button" class="btn btn-sm btn-outline-secondary" on:click={clearFilters}>
+              <i class="ti ti-x me-1"></i>Clear filters
+            </button>
+          {/if}
+        </div>
         <DynamicDataTable
           loading={loadingData}
           {columns}
