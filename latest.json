@@ -1,11 +1,11 @@
 {
-  "version": "1.1.14",
-  "notes": "## Elly Fish v1.1.14\n\nDownload the installer below to update.",
-  "pub_date": "2026-12-22T13:22:07.376Z",
+  "version": "1.1.15",
+  "notes": "## Elly Fish v1.1.15\n\nDownload the installer below to update.",
+  "pub_date": "2026-12-23T11:44:37.468Z",
   "platforms": {
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUMUhqbWN6c3JKNDdhbU5DeGFPN3lSUnJUT3UrVEVTbHZ2T3dZVi9iY1hnaFUzbTl2NDNGU0tyZVNhbDVOTTRZRU1MZmVYN1hERkFBUGYwYngyNDNuWGM0ZGw0U2pGMWdBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3OTQ1NzA4CWZpbGU6RWxseSBGaXNoXzEuMS4xNF94NjQtc2V0dXAubnNpcy56aXAKR0FXVkZrQnI3R25SZDM4TnVONUdVVlcwOENibzRxdm1ibWxmekI4T0R3VTIyTlFxdmo3dlF3MlJQWGtXNUF2aE5pbVRtaU1WT0hMTDdrV2Z2eTNGQVE9PQo=",
-      "url": "https://github.com/evytechno/ellyfish-desktop-app/releases/download/v1.1.14/Elly.Fish_1.1.14_x64-setup.nsis.zip"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUMUhqbWN6c3JKNDUyWUtneDlMSTJmWHd1VjQwR0VEdzRKYkpZM2tPbmRLZ1ZTdDAyRWNyVGZvSHQ2dnZ3L0dhZXRmeDl2RTk2Qk9OUUc2V1NFZ3RTSXV1YXhDWG4vVVFBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk4MDI2MjYyCWZpbGU6RWxseSBGaXNoXzEuMS4xNV94NjQtc2V0dXAubnNpcy56aXAKa21TQThTZzRJWXZ3aUhENVNFZExGdHY2cFg0MTlqWGl6bktHWFlkbE0vY3VBNkhISHFKMFEzaTA0SFQ2MVlvWG1sL1NJSndJa0MzVTdQcEh1elFGQXc9PQo=",
+      "url": "https://github.com/evytechno/ellyfish-desktop-app/releases/download/v1.1.15/Elly.Fish_1.1.15_x64-setup.nsis.zip"
     }
   }
 }
