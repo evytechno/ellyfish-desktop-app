@@ -7,6 +7,12 @@
   import Swal from "sweetalert2";
   import Loader from "$lib/components/Loader.svelte";
   import { checkAuth } from "$lib/utils/auth";
+  import {
+    bankLabelOptions,
+    changeBankLabel,
+    emptyBankAccount,
+    nextBankLabel,
+  } from "$lib/utils/bankAccounts";
   let loadingData = true;
 
   // Form state
@@ -20,12 +26,10 @@
   let description = "";
 
   // Multiple bank accounts
-  let bankAccounts = [
-    { label: "", bankName: "", accountHolderName: "", accountNumber: "", ifscCode: "", swiftCode: "", branchAddress: "" }
-  ];
+  let bankAccounts = [emptyBankAccount("Primary")];
 
   function addBankAccount() {
-    bankAccounts = [...bankAccounts, { label: "", bankName: "", accountHolderName: "", accountNumber: "", ifscCode: "", swiftCode: "", branchAddress: "" }];
+    bankAccounts = [...bankAccounts, emptyBankAccount(nextBankLabel(bankAccounts))];
   }
 
   function removeBankAccount(index) {
@@ -104,7 +108,7 @@
       gstNumber = "";
       address = "";
       description = "";
-      bankAccounts = [{ label: "", bankName: "", accountHolderName: "", accountNumber: "", ifscCode: "", swiftCode: "", branchAddress: "" }];
+      bankAccounts = [emptyBankAccount("Primary")];
       formErrors = {};
 
       Swal.fire("Success!", data.message, "success");
@@ -300,8 +304,16 @@
                 </div>
                 <div class="grid grid-cols-3 gap-3">
                   <div>
-                    <label class="form-label">Label (e.g. Primary, USD)</label>
-                    <input class="form-control" type="text" bind:value={bank.label} placeholder="Label" />
+                    <label class="form-label">Label</label>
+                    <select
+                      class="form-select"
+                      value={bank.label}
+                      on:change={(e) => (bankAccounts = changeBankLabel(bankAccounts, i, e.currentTarget.value))}
+                    >
+                      {#each bankLabelOptions(bankAccounts, bank.label) as option}
+                        <option value={option}>{option}</option>
+                      {/each}
+                    </select>
                   </div>
                   <div>
                     <label class="form-label">Bank Name</label>

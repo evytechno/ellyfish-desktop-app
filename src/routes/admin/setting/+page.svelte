@@ -32,6 +32,13 @@
   let homeName = "Home";
   let homeLatitude = "";
   let homeLongitude = "";
+  let mailImapHost = "";
+  let mailImapPort = "993";
+  let mailImapSecure = true;
+  let mailSmtpHost = "";
+  let mailSmtpPort = "587";
+  let mailSmtpSecure = false;
+  let mailWebmailUrl = "";
   let showHomeMap = false;
   let homeMapDraft = { latitude: "", longitude: "" };
 
@@ -109,6 +116,13 @@
         data?.homeLongitude == null || data?.homeLongitude === ""
           ? ""
           : String(data.homeLongitude);
+      mailImapHost = data?.mailImapHost || "";
+      mailImapPort = data?.mailImapPort != null ? String(data.mailImapPort) : "993";
+      mailImapSecure = data?.mailImapSecure ?? true;
+      mailSmtpHost = data?.mailSmtpHost || "";
+      mailSmtpPort = data?.mailSmtpPort != null ? String(data.mailSmtpPort) : "587";
+      mailSmtpSecure = data?.mailSmtpSecure ?? false;
+      mailWebmailUrl = data?.mailWebmailUrl || "";
     } catch (error) {
       errorMessage = "Failed to load setting data.";
       loading = false;
@@ -210,6 +224,13 @@
     settingPayload.append("homeName", homeName || "Home");
     settingPayload.append("homeLatitude", homeLatitude ?? "");
     settingPayload.append("homeLongitude", homeLongitude ?? "");
+    settingPayload.append("mailImapHost", mailImapHost || "");
+    settingPayload.append("mailImapPort", mailImapPort || "");
+    settingPayload.append("mailImapSecure", mailImapSecure);
+    settingPayload.append("mailSmtpHost", mailSmtpHost || "");
+    settingPayload.append("mailSmtpPort", mailSmtpPort || "");
+    settingPayload.append("mailSmtpSecure", mailSmtpSecure);
+    settingPayload.append("mailWebmailUrl", mailWebmailUrl || "");
 
     settingPayload.append(
       "allowedLocations",
@@ -525,6 +546,58 @@
                   <span class="text-muted text-sm">
                     {homeLatitude && homeLongitude ? "Pin set" : "Not set"}
                   </span>
+                </div>
+              </div>
+            </div>
+
+            <div class="col-span-3">
+              <div class="border rounded-2 overflow-hidden">
+                <div class="d-flex align-items-center justify-content-between p-3 bg-light border-bottom">
+                  <div class="d-flex align-items-center gap-2">
+                    <span class="d-flex align-items-center justify-content-center rounded-circle bg-primary bg-opacity-10 text-primary" style="width:32px;height:32px;">
+                      <i class="ti ti-mail fs-16"></i>
+                    </span>
+                    <div>
+                      <h6 class="mb-0 fw-semibold">Company mail defaults</h6>
+                      <small class="text-muted">Used for every user mailbox unless that user has host overrides</small>
+                    </div>
+                  </div>
+                </div>
+                <div class="p-3">
+                  <div class="grid grid-cols-3 gap-3">
+                    <div>
+                      <label class="form-label" for="mailImapHost">IMAP host</label>
+                      <input class="form-control" id="mailImapHost" bind:value={mailImapHost} placeholder="imap.company.com" />
+                    </div>
+                    <div>
+                      <label class="form-label" for="mailImapPort">IMAP port</label>
+                      <input class="form-control" id="mailImapPort" type="number" bind:value={mailImapPort} />
+                    </div>
+                    <div class="d-flex align-items-end">
+                      <div class="form-check mb-2">
+                        <input class="form-check-input" type="checkbox" id="mailImapSecure" bind:checked={mailImapSecure} />
+                        <label class="form-check-label" for="mailImapSecure">IMAP SSL</label>
+                      </div>
+                    </div>
+                    <div>
+                      <label class="form-label" for="mailSmtpHost">SMTP host</label>
+                      <input class="form-control" id="mailSmtpHost" bind:value={mailSmtpHost} placeholder="smtp.company.com" />
+                    </div>
+                    <div>
+                      <label class="form-label" for="mailSmtpPort">SMTP port</label>
+                      <input class="form-control" id="mailSmtpPort" type="number" bind:value={mailSmtpPort} />
+                    </div>
+                    <div class="d-flex align-items-end">
+                      <div class="form-check mb-2">
+                        <input class="form-check-input" type="checkbox" id="mailSmtpSecure" bind:checked={mailSmtpSecure} />
+                        <label class="form-check-label" for="mailSmtpSecure">SMTP SSL (port 465)</label>
+                      </div>
+                    </div>
+                    <div class="col-span-3">
+                      <label class="form-label" for="mailWebmailUrl">Webmail URL</label>
+                      <input class="form-control" id="mailWebmailUrl" bind:value={mailWebmailUrl} placeholder="https://mail.company.com" />
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>

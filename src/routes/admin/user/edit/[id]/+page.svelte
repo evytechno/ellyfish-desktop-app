@@ -14,6 +14,8 @@
   import { normalizeModulePermissions } from "$lib/constants/modulePermissions";
   import ModuleAccessEditor from "$lib/components/ModuleAccessEditor.svelte";
   import LoginScheduleEditor from "$lib/components/LoginScheduleEditor.svelte";
+  import UserMailFields from "$lib/components/UserMailFields.svelte";
+  import UserFormTabs from "$lib/components/UserFormTabs.svelte";
   import {
     canManageLoginSchedule,
     loadLoginDays,
@@ -48,6 +50,32 @@
 
   // Module permissions (master setting for admin users) — default none
   let modulePermissions = normalizeModulePermissions(null);
+  let mailFields;
+  let mailEnabled = false;
+  let mailboxEmail = "";
+  let mailDisplayName = "";
+  let mailUsername = "";
+  let mailPassword = "";
+  let mailImapHost = "";
+  let mailImapPort = "";
+  let mailImapSecure = true;
+  let mailSmtpHost = "";
+  let mailSmtpPort = "";
+  let mailSmtpSecure = false;
+  let mailSignature = "";
+  let mailWebmailUrl = "";
+  let mailHasPassword = false;
+  let mailDefaults = {};
+  let mailLastError = "";
+  let activeTab = "profile";
+  $: userFormTabs = [
+    { id: "profile", label: "Profile", icon: "ti-user" },
+    { id: "schedule", label: "Login Schedule", icon: "ti-calendar-time" },
+    { id: "access", label: "Roles & Access", icon: "ti-shield-check" },
+    ...(currentUser?.role === "master"
+      ? [{ id: "mailbox", label: "Mailbox", icon: "ti-mail" }]
+      : []),
+  ];
 
   const blankPerms = () => ({
     subRole: null,
@@ -137,6 +165,27 @@
 
       selectedRoles = data.roles && data.roles.length > 0 ? data.roles : [data.role ?? "user"];
       loadRolePerms(data);
+      if (currentUser?.role === "master") {
+        try {
+          const mail = await authApiFetch(`${API_ROUTES.MAIL}/users/${userId}`);
+          mailFields?.applyAccount?.(mail);
+          mailEnabled = !!mail.enabled;
+          mailboxEmail = mail.mailboxEmail || "";
+          mailDisplayName = mail.displayName || "";
+          mailUsername = mail.username || "";
+          mailImapHost = mail.imapHost || "";
+          mailImapPort = mail.imapPort != null ? String(mail.imapPort) : "";
+          mailImapSecure = mail.imapSecure ?? true;
+          mailSmtpHost = mail.smtpHost || "";
+          mailSmtpPort = mail.smtpPort != null ? String(mail.smtpPort) : "";
+          mailSmtpSecure = mail.smtpSecure ?? false;
+          mailSignature = mail.signature || "";
+          mailWebmailUrl = mail.webmailUrl || "";
+          mailHasPassword = !!mail.hasPassword;
+          mailDefaults = mail.defaults || {};
+          mailLastError = mail.lastError || "";
+        } catch (_) {}
+      }
     } catch (error) {
       errorMessage = "Failed to load user data.";
     } finally {
@@ -206,15 +255,24 @@
     loading = true;
     formErrors = {};
 
-    if (companyId == null) {
-      formErrors.companyId = ["Company is required."];
+    if (!name?.trim() || !email?.trim() || companyId == null) {
+      if (companyId == null) formErrors.companyId = ["Company is required."];
+      activeTab = "profile";
       loading = false;
       return;
     }
 
     scheduleError = canEditSchedule ? validateLoginSchedule(loginDays, loginExceptions) : "";
     if (scheduleError) {
+      activeTab = "schedule";
       loading = false;
+      return;
+    }
+
+    if (currentUser?.role === "master" && mailEnabled && !mailboxEmail?.trim()) {
+      activeTab = "mailbox";
+      loading = false;
+      Swal.fire("Mailbox email required", "Enter the mailbox email, or turn mail off.", "warning");
       return;
     }
 
@@ -255,13 +313,35 @@
 
     try {
       const data = await authApiFetch(`${API_ROUTES.USER}/${userId}`, { method: "PUT", data: updatedUser });
+      if (currentUser?.role === "master") {
+        await authApiFetch(`${API_ROUTES.MAIL}/users/${userId}`, {
+          method: "PUT",
+          data: mailFields?.payload?.() || {
+            enabled: mailEnabled,
+            mailboxEmail: mailboxEmail || null,
+            displayName: mailDisplayName || null,
+            username: mailUsername || mailboxEmail || null,
+            password: mailPassword || undefined,
+            imapHost: mailImapHost || null,
+            imapPort: mailImapPort ? Number(mailImapPort) : null,
+            smtpHost: mailSmtpHost || null,
+            smtpPort: mailSmtpPort ? Number(mailSmtpPort) : null,
+            signature: mailSignature || null,
+            webmailUrl: mailWebmailUrl || null,
+          },
+        });
+      }
       Swal.fire("Success!", data.message, "success");
       goto("/admin/user");
     } catch (error) {
       loading = false;
       const validationErrors = errorHandle(error);
-      if (validationErrors && typeof validationErrors === "object") formErrors = validationErrors;
-      else errorMessage = "An unexpected error occurred.";
+      if (validationErrors && typeof validationErrors === "object") {
+        formErrors = validationErrors;
+        if (formErrors.name || formErrors.email || formErrors.companyId || formErrors.company || formErrors.mobile) {
+          activeTab = "profile";
+        }
+      } else errorMessage = "An unexpected error occurred.";
     } finally {
       loading = false;
     }
@@ -308,6 +388,9 @@
 
       <div class="card-body">
         <form on:submit={handleSubmit} class="needs-validation" novalidate>
+          <UserFormTabs tabs={userFormTabs} bind:activeTab />
+
+          <div class="user-tab-panel" hidden={activeTab !== "profile"}>
           <div class="grid grid-cols-3 gap-4">
             <div>
               <label class="form-label" for="name">Name <span class="text-danger">*</span></label>
@@ -348,8 +431,9 @@
               <small class="text-muted">Leave blank to use default (18:10)</small>
             </div>
           </div>
+          </div>
 
-          <div class="mt-4">
+          <div class="user-tab-panel" hidden={activeTab !== "schedule"}>
             <LoginScheduleEditor
               bind:days={loginDays}
               bind:exceptions={loginExceptions}
@@ -358,8 +442,9 @@
             />
           </div>
 
+          <div class="user-tab-panel" hidden={activeTab !== "access"}>
           <!-- Roles multi-select -->
-          <div class="mt-4">
+          <div>
             <label class="form-label">Roles <span class="text-danger">*</span></label>
             <div class="d-flex gap-3 flex-wrap">
               {#each availableRoles as role}
@@ -525,6 +610,33 @@
                 bind:modulePermissions
                 on:change={(e) => { modulePermissions = e.detail; }}
               />
+            </div>
+          {/if}
+
+          </div>
+
+          {#if currentUser?.role === "master"}
+            <div class="user-tab-panel" hidden={activeTab !== "mailbox"}>
+            <UserMailFields
+              bind:this={mailFields}
+              userId={userId}
+              bind:mailEnabled
+              bind:mailboxEmail
+              bind:mailDisplayName
+              bind:mailUsername
+              bind:mailPassword
+              bind:mailImapHost
+              bind:mailImapPort
+              bind:mailImapSecure
+              bind:mailSmtpHost
+              bind:mailSmtpPort
+              bind:mailSmtpSecure
+              bind:mailSignature
+              bind:mailWebmailUrl
+              bind:hasPassword={mailHasPassword}
+              bind:defaults={mailDefaults}
+              bind:lastError={mailLastError}
+            />
             </div>
           {/if}
 

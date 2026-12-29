@@ -58,6 +58,7 @@ export const MODULE_GROUPS = [
     modules: [
       { key: "users", label: "Users" },
       { key: "history", label: "History" },
+      { key: "mail", label: "Mail" },
     ],
   },
 ];

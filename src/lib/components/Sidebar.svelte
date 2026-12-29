@@ -558,6 +558,19 @@
                         </a>
                       </li>
 
+                      {#if canAccess('mail', 'view', currentUser)}
+                      <li
+                        class:active={currentPath.startsWith("/admin/mail")}
+                      >
+                        <a
+                          href="/admin/mail"
+                          class:active={currentPath.startsWith("/admin/mail")}
+                        >
+                          <i class="ti ti-mail"></i><span>Mail</span>
+                        </a>
+                      </li>
+                      {/if}
+
                       <!-- Orders submenu — list shortcuts (Orders / Excel moved to header) -->
                       {#if ((currentUser?.subRole !== "tech" && currentUser?.subRole !== "tech_helper") || currentUser?.orderAccess)}
                         {#if canAccess('orders', 'view', currentUser)}

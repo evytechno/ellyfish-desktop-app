@@ -13,6 +13,7 @@
   import { checkAuth } from "$lib/utils/auth";
   import { get } from "svelte/store";
   import PiItemCategorySelect from "$lib/components/PiItemCategorySelect.svelte";
+  import { sortBankAccounts } from "$lib/utils/bankAccounts";
   const defaultCategory = { categoryId: null, categoryName: null };
 
   let loadingData = true;
@@ -238,7 +239,7 @@
 
   function companyChange(id) {
     const company = companies.find(c => c.id == id);
-    bankAccounts = company?.bankAccounts || [];
+    bankAccounts = sortBankAccounts(company?.bankAccounts || []);
     selectedBankAccount = bankAccounts[0] || null;
   }
 

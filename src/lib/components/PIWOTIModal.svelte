@@ -1,5 +1,6 @@
 <script>
   import PiItemCategorySelect from "$lib/components/PiItemCategorySelect.svelte";
+  import { sortBankAccounts } from "$lib/utils/bankAccounts";
   const defaultCategory = { categoryId: null, categoryName: null };
   import { createEventDispatcher } from "svelte";
   import { authApiFetch } from "$lib/api/client";
@@ -222,7 +223,7 @@
 
   function companyChange(id) {
     const c = companies.find(c => c.id == id);
-    bankAccounts        = c?.bankAccounts || [];
+    bankAccounts        = sortBankAccounts(c?.bankAccounts || []);
     selectedBankAccount = bankAccounts[0] || null;
     if (selectedBankAccount?.swiftCode) swiftCode = selectedBankAccount.swiftCode;
   }

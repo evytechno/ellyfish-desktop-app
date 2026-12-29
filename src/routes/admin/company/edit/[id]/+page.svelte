@@ -8,6 +8,13 @@
   import Swal from "sweetalert2";
   import Loader from "$lib/components/Loader.svelte";
   import { checkAuth } from "$lib/utils/auth";
+  import {
+    bankLabelOptions,
+    changeBankLabel,
+    emptyBankAccount,
+    nextBankLabel,
+    prepareBankAccounts,
+  } from "$lib/utils/bankAccounts";
   let loadingData = true;
   import { ATTACHMENT_BASE_URL } from "$lib/constants/constants";
 
@@ -23,12 +30,10 @@
   let description = "";
 
   // Multiple bank accounts
-  let bankAccounts = [
-    { label: "", bankName: "", accountHolderName: "", accountNumber: "", ifscCode: "", swiftCode: "", branchAddress: "" }
-  ];
+  let bankAccounts = [emptyBankAccount("Primary")];
 
   function addBankAccount() {
-    bankAccounts = [...bankAccounts, { label: "", bankName: "", accountHolderName: "", accountNumber: "", ifscCode: "", swiftCode: "", branchAddress: "" }];
+    bankAccounts = [...bankAccounts, emptyBankAccount(nextBankLabel(bankAccounts))];
   }
 
   function removeBankAccount(index) {
@@ -83,7 +88,7 @@
 
       // Load bankAccounts; fall back to old single-bank fields for legacy records
       if (Array.isArray(data.bankAccounts) && data.bankAccounts.length > 0) {
-        bankAccounts = data.bankAccounts;
+        bankAccounts = prepareBankAccounts(data.bankAccounts);
       } else if (data.bankName || data.accountNumber) {
         bankAccounts = [{
           label: "Primary",
@@ -95,7 +100,7 @@
           branchAddress: data.branchAddress || "",
         }];
       } else {
-        bankAccounts = [{ label: "", bankName: "", accountHolderName: "", accountNumber: "", ifscCode: "", swiftCode: "", branchAddress: "" }];
+        bankAccounts = [emptyBankAccount("Primary")];
       }
     } catch (error) {
       errorMessage = "Failed to load company data.";
@@ -342,8 +347,16 @@
                 </div>
                 <div class="grid grid-cols-3 gap-3">
                   <div>
-                    <label class="form-label">Label (e.g. Primary, USD)</label>
-                    <input class="form-control" type="text" bind:value={bank.label} placeholder="Label" />
+                    <label class="form-label">Label</label>
+                    <select
+                      class="form-select"
+                      value={bank.label}
+                      on:change={(e) => (bankAccounts = changeBankLabel(bankAccounts, i, e.currentTarget.value))}
+                    >
+                      {#each bankLabelOptions(bankAccounts, bank.label) as option}
+                        <option value={option}>{option}</option>
+                      {/each}
+                    </select>
                   </div>
                   <div>
                     <label class="form-label">Bank Name</label>

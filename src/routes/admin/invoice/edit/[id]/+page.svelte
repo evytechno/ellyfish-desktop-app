@@ -13,6 +13,7 @@
   import { checkAuth } from "$lib/utils/auth";
   import { get } from "svelte/store";
   import PiItemCategorySelect from "$lib/components/PiItemCategorySelect.svelte";
+  import { sortBankAccounts } from "$lib/utils/bankAccounts";
   const defaultCategory = { categoryId: null, categoryName: null };
 
   let loadingData = true;
@@ -212,7 +213,7 @@
 
   function companyChange(id) {
     const company = companies.find(c => c.id == id);
-    bankAccounts = company?.bankAccounts || [];
+    bankAccounts = sortBankAccounts(company?.bankAccounts || []);
     selectedBankAccount = bankAccounts[0] || null;
   }
 
@@ -418,11 +419,18 @@
       shipToGSTNumber = inv.shipToGSTNumber || ""; shipToMobile = inv.shipToMobile || ""; shipToEmail = inv.shipToEmail || "";
       if (companyId) {
         const company = companies.find(c => c.id == companyId);
-        bankAccounts = company?.bankAccounts || [];
+        bankAccounts = sortBankAccounts(company?.bankAccounts || []);
         // match saved bank by id so bind:value gets the exact same object reference
         const savedBank = inv.selectedBankAccount;
         selectedBankAccount = savedBank
-          ? (bankAccounts.find(b => b.id === savedBank.id) ?? bankAccounts[0] ?? null)
+          ? (bankAccounts.find(b => b.id && b.id === savedBank.id)
+            ?? bankAccounts.find(b =>
+              b.accountNumber === savedBank.accountNumber &&
+              b.bankName === savedBank.bankName &&
+              b.ifscCode === savedBank.ifscCode
+            )
+            ?? bankAccounts[0]
+            ?? null)
           : (bankAccounts[0] ?? null);
       } else {
         selectedBankAccount = null;

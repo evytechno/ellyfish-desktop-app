@@ -13,6 +13,7 @@
 
   let errorMessage = "";
   let user = null;
+  let mailAccount = null;
 
   let userId;
   $: userId = $page.params.id;
@@ -43,6 +44,11 @@
     try {
       const data = await authApiFetch(`${API_ROUTES.USER}/${userId}`);
       user = data;
+      if (currentUser?.role === "master") {
+        try {
+          mailAccount = await authApiFetch(`${API_ROUTES.MAIL}/users/${userId}`);
+        } catch (_) {}
+      }
     } catch (err) {
       errorMessage = "Failed to load user data.";
     } finally {
@@ -204,6 +210,19 @@
                   </span>
                   <p class="mb-0">{user?.whatsapp}</p>
                 </div>
+                {#if currentUser?.role === "master"}
+                  <div class="d-flex align-items-center mb-2">
+                    <span
+                      class="avatar avatar-xs bg-light p-0 flex-shrink-0 rounded-circle text-dark me-2"
+                    >
+                      <i class="ti ti-mailbox fs-14"></i>
+                    </span>
+                    <p class="mb-0">
+                      Mailbox:
+                      <strong>{mailAccount?.enabled ? (mailAccount.mailboxEmail || "Enabled") : "Not configured"}</strong>
+                    </p>
+                  </div>
+                {/if}
                 {#if user?.address}
                   <div class="d-flex align-items-center mb-3">
                     <span

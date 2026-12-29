@@ -13,6 +13,8 @@
   import { normalizeModulePermissions } from "$lib/constants/modulePermissions";
   import ModuleAccessEditor from "$lib/components/ModuleAccessEditor.svelte";
   import LoginScheduleEditor from "$lib/components/LoginScheduleEditor.svelte";
+  import UserMailFields from "$lib/components/UserMailFields.svelte";
+  import UserFormTabs from "$lib/components/UserFormTabs.svelte";
   import {
     loadLoginDays,
     serializeLoginDays,
@@ -40,6 +42,30 @@
   let formErrors = {};
 
   let modulePermissions = normalizeModulePermissions(null);
+  let mailFields;
+  let mailEnabled = false;
+  let mailboxEmail = "";
+  let mailDisplayName = "";
+  let mailUsername = "";
+  let mailPassword = "";
+  let mailImapHost = "";
+  let mailImapPort = "";
+  let mailImapSecure = true;
+  let mailSmtpHost = "";
+  let mailSmtpPort = "";
+  let mailSmtpSecure = false;
+  let mailSignature = "";
+  let mailWebmailUrl = "";
+  let mailDefaults = {};
+  let activeTab = "profile";
+  $: userFormTabs = [
+    { id: "profile", label: "Profile", icon: "ti-user" },
+    { id: "schedule", label: "Login Schedule", icon: "ti-calendar-time" },
+    { id: "access", label: "Roles & Access", icon: "ti-shield-check" },
+    ...(currentUser?.role === "master"
+      ? [{ id: "mailbox", label: "Mailbox", icon: "ti-mail" }]
+      : []),
+  ];
 
   // Per-role permissions state
   // rolePerms[role] = { subRole, orderAccess, queryAccessTelecaller, queryAccessTech, queryAccessTechHelper }
@@ -60,6 +86,12 @@
       return;
     }
     getAllCompanies();
+    if (currentUser?.role === "master") {
+      try {
+        const mail = await authApiFetch(`${API_ROUTES.MAIL}/me`);
+        mailDefaults = mail?.defaults || {};
+      } catch (_) {}
+    }
     setTimeout(() => { loadingData = false; }, 500);
   });
 
@@ -78,15 +110,24 @@
     loading = true;
     formErrors = {};
 
-    if (companyId == null) {
-      formErrors.companyId = ["Company is required."];
+    if (!name?.trim() || !email?.trim() || !password?.trim() || companyId == null) {
+      if (companyId == null) formErrors.companyId = ["Company is required."];
+      activeTab = "profile";
       loading = false;
       return;
     }
 
     scheduleError = validateLoginSchedule(loginDays, loginExceptions);
     if (scheduleError) {
+      activeTab = "schedule";
       loading = false;
+      return;
+    }
+
+    if (currentUser?.role === "master" && mailEnabled && !mailboxEmail?.trim()) {
+      activeTab = "mailbox";
+      loading = false;
+      Swal.fire("Mailbox email required", "Enter the mailbox email, or turn mail off.", "warning");
       return;
     }
 
@@ -123,13 +164,35 @@
 
     try {
       const data = await authApiFetch(API_ROUTES.USER, { method: "POST", data: newUser });
+      if (currentUser?.role === "master" && mailEnabled && data?.data?.id) {
+        await authApiFetch(`${API_ROUTES.MAIL}/users/${data.data.id}`, {
+          method: "PUT",
+          data: mailFields?.payload?.() || {
+            enabled: true,
+            mailboxEmail,
+            displayName: mailDisplayName,
+            username: mailUsername || mailboxEmail,
+            password: mailPassword,
+            imapHost: mailImapHost || null,
+            imapPort: mailImapPort ? Number(mailImapPort) : null,
+            smtpHost: mailSmtpHost || null,
+            smtpPort: mailSmtpPort ? Number(mailSmtpPort) : null,
+            signature: mailSignature || null,
+            webmailUrl: mailWebmailUrl || null,
+          },
+        });
+      }
       Swal.fire("Success!", data.message, "success");
       goto("/admin/user");
     } catch (error) {
       loading = false;
       const validationErrors = errorHandle(error);
-      if (validationErrors && typeof validationErrors === "object") formErrors = validationErrors;
-      else errorMessage = "An unexpected error occurred.";
+      if (validationErrors && typeof validationErrors === "object") {
+        formErrors = validationErrors;
+        if (formErrors.name || formErrors.email || formErrors.password || formErrors.companyId || formErrors.company || formErrors.mobile) {
+          activeTab = "profile";
+        }
+      } else errorMessage = "An unexpected error occurred.";
     } finally {
       loading = false;
     }
@@ -176,6 +239,9 @@
 
       <div class="card-body">
         <form on:submit={handleSubmit} class="needs-validation" novalidate>
+          <UserFormTabs tabs={userFormTabs} bind:activeTab />
+
+          <div class="user-tab-panel" hidden={activeTab !== "profile"}>
           <div class="grid grid-cols-3 gap-4">
             <!-- Basic fields -->
             <div>
@@ -222,13 +288,15 @@
               <small class="text-muted">Leave blank to use default (18:10)</small>
             </div>
           </div>
+          </div>
 
-          <div class="mt-4">
+          <div class="user-tab-panel" hidden={activeTab !== "schedule"}>
             <LoginScheduleEditor bind:days={loginDays} bind:exceptions={loginExceptions} error={scheduleError} />
           </div>
 
+          <div class="user-tab-panel" hidden={activeTab !== "access"}>
           <!-- Roles multi-select -->
-          <div class="mt-4">
+          <div>
             <label class="form-label">Roles <span class="text-danger">*</span></label>
             <div class="d-flex gap-3 flex-wrap">
               {#each availableRoles as role}
@@ -335,6 +403,30 @@
                 bind:modulePermissions
                 on:change={(e) => { modulePermissions = e.detail; }}
               />
+            </div>
+          {/if}
+
+          </div>
+
+          {#if currentUser?.role === "master"}
+            <div class="user-tab-panel" hidden={activeTab !== "mailbox"}>
+            <UserMailFields
+              bind:this={mailFields}
+              bind:mailEnabled
+              bind:mailboxEmail
+              bind:mailDisplayName
+              bind:mailUsername
+              bind:mailPassword
+              bind:mailImapHost
+              bind:mailImapPort
+              bind:mailImapSecure
+              bind:mailSmtpHost
+              bind:mailSmtpPort
+              bind:mailSmtpSecure
+              bind:mailSignature
+              bind:mailWebmailUrl
+              bind:defaults={mailDefaults}
+            />
             </div>
           {/if}
 

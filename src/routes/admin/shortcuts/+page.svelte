@@ -171,6 +171,13 @@
           module: "category",
         },
         {
+          href: "/admin/mail",
+          label: "Mail",
+          hint: "User mailbox inbox and compose",
+          icon: "ti ti-mail",
+          module: "mail",
+        },
+        {
           href: "/admin/setting",
           label: "Settings",
           hint: "System settings",

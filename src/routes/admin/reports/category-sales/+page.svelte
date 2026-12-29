@@ -1,5 +1,5 @@
 <script>
-  import { onMount, onDestroy, tick } from "svelte";
+  import { onMount, onDestroy } from "svelte";
   import { page } from "$app/stores";
   import { goto } from "$app/navigation";
   import { authApiFetch } from "$lib/api/client";
@@ -47,8 +47,10 @@
   let itemsTotal = 0;
   let itemsSales = 0;
   let itemsSeq = 0;
-  let itemsPanel;
-
+  let piModalOpen = false;
+  let piModalLoading = false;
+  let piModal = null;
+  let piModalSeq = 0;
   function currentFiscalYear() {
     const now = new Date();
     return now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
@@ -180,7 +182,11 @@
         );
         selectedKey = match?.key || "";
       }
-      const current = selectedKey && report.categories.find((n) => n.key === selectedKey);
+      let current = selectedKey && report.categories.find((n) => n.key === selectedKey);
+      if (!current && report.categories.length === 1) {
+        selectedKey = report.categories[0].key;
+        current = report.categories[0];
+      }
       if (current) {
         fetchItems(1);
       } else {
@@ -230,8 +236,36 @@
     items = [];
     saveFilters();
     fetchItems(1);
-    await tick();
-    itemsPanel?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+
+  async function openPiQuickView(piId) {
+    if (!piId) return;
+    const seq = ++piModalSeq;
+    piModalOpen = true;
+    piModalLoading = true;
+    piModal = null;
+    try {
+      const data = await authApiFetch(`${API_ROUTES.ORDER_PAYMENT}/${piId}`);
+      if (seq !== piModalSeq) return;
+      piModal = data;
+    } catch (e) {
+      if (seq !== piModalSeq) return;
+      errorHandle(e);
+      piModalOpen = false;
+    } finally {
+      if (seq === piModalSeq) piModalLoading = false;
+    }
+  }
+
+  function closePiQuickView() {
+    piModalSeq++;
+    piModalOpen = false;
+    piModalLoading = false;
+    piModal = null;
+  }
+
+  function piItemTotal(pi) {
+    return (pi?.items || []).reduce((sum, item) => sum + Number(item?.total || 0), 0);
   }
 
   function closeItems() {
@@ -331,6 +365,14 @@
 
   function piNo(n) {
     return n == null || n === "" ? "—" : String(n).padStart(6, "0");
+  }
+
+  function statusBadge(value) {
+    if (value === "Paid") return "bg-success";
+    if (value === "Partially Paid") return "bg-warning text-dark";
+    if (value === "To Pay" || value === "COD") return "bg-info";
+    if (value === "Unpaid") return "bg-danger";
+    return "bg-secondary";
   }
 </script>
 
@@ -486,15 +528,24 @@
       </div>
     </div>
 
-    <div class="card border-0 shadow-sm mb-3">
-      <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
-        <div>
-          <strong>Sales by {levelLabel.toLowerCase()}</strong>
-          <span class="text-muted small ms-2">PI item totals before discount and GST</span>
-        </div>
+    <div class="cs-split">
+    <div class="card border-0 shadow-sm cs-categories">
+      <div class="card-header bg-white d-flex align-items-center gap-2">
+        <strong>Sales by {levelLabel.toLowerCase()}</strong>
+        <span class="text-muted small">PI item totals before discount and GST</span>
       </div>
-      <div class="table-responsive">
-        <table class="table table-hover align-middle mb-0 cs-table">
+      <div class="cs-fit">
+        <table class="table table-hover align-middle mb-0 cs-table cs-table--fit cs-table--cats" class:cs-table--parent={level > 1}>
+          <colgroup>
+            <col class="cs-col-name" />
+            {#if level > 1}
+              <col class="cs-col-parent" />
+            {/if}
+            <col class="cs-col-pis" />
+            <col class="cs-col-qty" />
+            <col class="cs-col-sales" />
+            <col class="cs-col-share" />
+          </colgroup>
           <thead>
             <tr>
               <th>{levelLabel}</th>
@@ -504,7 +555,7 @@
               <th class="text-center">PIs</th>
               <th>Quantity</th>
               <th class="text-end">Sales</th>
-              <th class="cs-share-col">Share</th>
+              <th class="text-end">Share</th>
             </tr>
           </thead>
           <tbody>
@@ -527,16 +578,16 @@
                   <td class="text-muted small">{node.parentPath || "—"}</td>
                 {/if}
                 <td class="text-center">{node.piCount}</td>
-                <td>
+                <td class="cs-qty-cell">
                   {#each node.quantities as q}
-                    <span class="cs-qty">{qty(q.qty, q.unit)}</span>
+                    <div class="cs-qty-line">{qty(q.qty, q.unit)}</div>
                   {:else}
                     —
                   {/each}
                 </td>
                 <td class="text-end text-nowrap">{money(node.sales, hidePrices, report.currency)}</td>
-                <td>
-                  <div class="d-flex align-items-center gap-2">
+                <td class="text-end">
+                  <div class="cs-share">
                     <div class="cs-bar"><div style="width: {Math.min(100, Math.max(0, node.share))}%"></div></div>
                     <span class="small text-nowrap">{node.share}%</span>
                   </div>
@@ -557,7 +608,7 @@
                 <td class="text-center">{report.totals.piCount}</td>
                 <td>{report.totals.itemCount} items</td>
                 <td class="text-end text-nowrap">{money(report.totals.sales, hidePrices, report.currency)}</td>
-                <td></td>
+                <td class="text-end">100%</td>
               </tr>
             </tfoot>
           {/if}
@@ -565,62 +616,75 @@
       </div>
     </div>
 
-    {#if selectedNode}
-      <div class="card border-0 shadow-sm" bind:this={itemsPanel}>
-        <div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
-          <div>
+      <div class="card border-0 shadow-sm">
+        <div class="card-header bg-white d-flex align-items-center gap-2">
+          {#if selectedNode}
             <strong>{selectedNode.path}</strong>
-            <span class="text-muted small ms-2">
+            <span class="text-muted small text-nowrap">
               {itemsTotal} items · {money(itemsSales, hidePrices, report.currency)}
             </span>
-          </div>
-          <button
-            type="button"
-            class="btn-close"
-            aria-label="Close"
-            on:click={() => {
-              closeItems();
-              saveFilters();
-            }}
-          ></button>
+            <button
+              type="button"
+              class="btn-close ms-auto"
+              aria-label="Close"
+              on:click={() => {
+                closeItems();
+                saveFilters();
+              }}
+            ></button>
+          {:else}
+            <strong>PI items</strong>
+          {/if}
         </div>
-        <div class="table-responsive">
-          <table class="table table-sm align-middle mb-0 cs-table">
+        {#if !selectedNode}
+          <div class="text-muted text-center py-5 px-3">Select a category to view its PI items.</div>
+        {:else}
+        <div class="cs-fit">
+          <table class="table table-hover align-middle mb-0 cs-table cs-table--fit cs-table--pis">
+            <colgroup>
+              <col class="cs-col-pi" />
+              <col class="cs-col-client" />
+              <col class="cs-col-item" />
+              <col class="cs-col-piqty" />
+            </colgroup>
             <thead>
               <tr>
-                <th>PI No.</th>
-                <th>Date</th>
+                <th>PI</th>
                 <th>Client</th>
                 <th>Item</th>
-                {#if showItemCategory}
-                  <th>Category</th>
-                {/if}
-                <th>Status</th>
                 <th class="text-end">Quantity</th>
-                <th class="text-end">Unit Price</th>
-                <th class="text-end">Amount</th>
               </tr>
             </thead>
             <tbody>
               {#if itemsLoading && !items.length}
-                <tr><td colspan="9" class="text-center text-muted py-4">Loading...</td></tr>
+                <tr><td colspan="4" class="text-center text-muted py-4">Loading...</td></tr>
               {:else}
                 {#each items as row (row.id)}
                   <tr>
-                    <td class="text-nowrap"><a href="/admin/invoice/{row.piId}">#{piNo(row.invoiceNo)}</a></td>
-                    <td class="text-nowrap">{fmtDate(row.createdAt)}</td>
-                    <td>{row.clientName || "—"}</td>
-                    <td class="cs-item">{row.item || "—"}</td>
-                    {#if showItemCategory}
-                      <td class="small">{row.categoryName || "—"}</td>
-                    {/if}
-                    <td class="text-nowrap">{row.status || "—"}</td>
-                    <td class="text-end text-nowrap">{qty(row.quantity, row.unit)}</td>
-                    <td class="text-end text-nowrap">{money(row.unitPrice, hidePrices, report.currency)}</td>
-                    <td class="text-end text-nowrap">{money(row.total, hidePrices, report.currency)}</td>
+                    <td class="cs-pi-cell">
+                      <button type="button" class="cs-pi-link" on:click={() => openPiQuickView(row.piId)}>
+                        #{piNo(row.invoiceNo)}
+                      </button>
+                      <div class="text-muted small">{fmtDate(row.createdAt)}</div>
+                      <span class="badge cs-status-badge {statusBadge(row.status)}">{row.status || "—"}</span>
+                    </td>
+                    <td class="cs-client">{row.clientName || "—"}</td>
+                    <td class="cs-item">
+                      {row.item || "—"}
+                      {#if showItemCategory}
+                        <div class="cs-category">{row.categoryName || "—"}</div>
+                      {/if}
+                    </td>
+                    <td class="text-end cs-piqty">
+                      <div>{qty(row.quantity, row.unit)}</div>
+                      {#if !hidePrices}
+                        <div class="text-muted small">{money(row.unitPrice, false, report.currency)}</div>
+                        <div class="small">{money(row.total, false, report.currency)}</div>
+                      {/if}
+                    </td>
                   </tr>
                 {:else}
-                  <tr><td colspan="9" class="text-center text-muted py-4">No items found.</td></tr>
+                  <tr><td colspan="4" class="text-center text-muted py-4">No items found.</td></tr>
                 {/each}
               {/if}
             </tbody>
@@ -643,10 +707,81 @@
             >
           </div>
         {/if}
+        {/if}
       </div>
-    {/if}
+    </div>
   </div>
 </div>
+
+{#if piModalOpen}
+  <div class="cs-modal-backdrop" on:click={closePiQuickView} role="presentation">
+    <div class="cs-modal" role="dialog" aria-modal="true" aria-label="PI quick view" on:click|stopPropagation>
+      <div class="d-flex align-items-center gap-2 border-bottom px-3 py-2">
+        <strong>PI #{piNo(piModal?.invoiceNo)}</strong>
+        {#if piModal}
+          <a class="small ms-auto" href="/admin/invoice/{piModal.id}">Open PI</a>
+        {/if}
+        <button type="button" class="btn-close {piModal ? '' : 'ms-auto'}" aria-label="Close" on:click={closePiQuickView}></button>
+      </div>
+      <div class="p-3">
+        {#if piModalLoading}
+          <div class="text-muted text-center py-4">Loading...</div>
+        {:else if piModal}
+          <div class="cs-modal-meta mb-3">
+            <div><div class="text-muted small">Date</div><div>{fmtDate(piModal.invoiceDate || piModal.createdAt)}</div></div>
+            <div><div class="text-muted small">Client</div><div>{piModal.billToName || "—"}</div></div>
+            <div><div class="text-muted small">Status</div><span class="badge cs-status-badge {statusBadge(piModal.status)}">{piModal.status || "—"}</span></div>
+            <div><div class="text-muted small">Currency</div><div>{piModal.currency || "INR"}</div></div>
+          </div>
+          {#if piModal.title}
+            <div class="mb-3"><div class="text-muted small">Title</div><div>{piModal.title}</div></div>
+          {/if}
+          <div class="table-responsive">
+            <table class="table table-sm align-middle mb-0">
+              <thead>
+                <tr>
+                  <th>Item</th>
+                  <th class="text-end">Qty</th>
+                  {#if !hidePrices}
+                    <th class="text-end">Price</th>
+                    <th class="text-end">Amount</th>
+                  {/if}
+                </tr>
+              </thead>
+              <tbody>
+                {#each piModal.items || [] as item, i}
+                  <tr>
+                    <td>
+                      {item.item || "—"}
+                      {#if item.categoryName}
+                        <div class="text-muted small">{item.categoryName}</div>
+                      {/if}
+                    </td>
+                    <td class="text-end text-nowrap">{qty(item.quantity, item.unit)}</td>
+                    {#if !hidePrices}
+                      <td class="text-end text-nowrap">{money(item.unitPrice ?? item.price, false, piModal.currency || "INR")}</td>
+                      <td class="text-end text-nowrap">{money(item.total, false, piModal.currency || "INR")}</td>
+                    {/if}
+                  </tr>
+                {:else}
+                  <tr><td colspan={hidePrices ? 2 : 4} class="text-center text-muted">No items</td></tr>
+                {/each}
+              </tbody>
+              {#if !hidePrices}
+                <tfoot>
+                  <tr class="fw-semibold">
+                    <td colspan="3">Item total</td>
+                    <td class="text-end">{money(piItemTotal(piModal), false, piModal.currency || "INR")}</td>
+                  </tr>
+                </tfoot>
+              {/if}
+            </table>
+          </div>
+        {/if}
+      </div>
+    </div>
+  </div>
+{/if}
 
 <style>
   .cs-filters {
@@ -698,11 +833,114 @@
     font-size: 18px;
     font-weight: 600;
   }
+  .cs-split {
+    display: grid;
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    gap: 12px;
+    align-items: start;
+  }
+  .cs-categories {
+    position: sticky;
+    top: 80px;
+    max-height: calc(100vh - 96px);
+    overflow: auto;
+  }
+  .cs-categories .cs-fit {
+    overflow: visible;
+  }
+  .cs-categories .card-header {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: #fff;
+  }
+  @media (max-width: 1100px) {
+    .cs-split {
+      grid-template-columns: 1fr;
+    }
+    .cs-categories {
+      position: static;
+      max-height: none;
+      overflow: visible;
+    }
+    .cs-categories .card-header {
+      position: static;
+    }
+  }
+  .cs-fit {
+    overflow-x: hidden;
+  }
+  .cs-table {
+    width: 100%;
+    table-layout: fixed;
+    border: 0 !important;
+    border-collapse: collapse;
+    border-spacing: 0;
+  }
+  .cs-table th,
+  .cs-table td {
+    box-shadow: none !important;
+    vertical-align: top;
+    border-left: 0 !important;
+    border-right: 0 !important;
+    border-top: 0 !important;
+  }
   .cs-table th {
     font-size: 12px;
+    font-weight: 600;
     text-transform: uppercase;
     color: #6c757d;
+    white-space: nowrap !important;
+    background: #f8f9fa;
+    border-bottom: 1px solid #e5e7eb !important;
+    padding: 8px 10px !important;
+  }
+  .cs-table td {
+    font-size: 13px;
+    white-space: normal !important;
+    border-bottom: 1px solid #eef1f4 !important;
+    padding: 8px 10px !important;
+    background: #fff;
+  }
+  .cs-table tbody tr:hover td {
+    background: #f8f9fa;
+  }
+  .cs-table tfoot td {
+    background: #f8f9fa;
+    border-bottom: 0 !important;
+    font-weight: 600;
+  }
+  .cs-table td.text-nowrap,
+  .cs-table td.cs-piqty {
+    white-space: nowrap !important;
+  }
+  .cs-table--cats .cs-col-name { width: 22%; }
+  .cs-table--cats .cs-col-pis { width: 9%; }
+  .cs-table--cats .cs-col-qty { width: 27%; }
+  .cs-table--cats .cs-col-sales { width: 24%; }
+  .cs-table--cats .cs-col-share { width: 18%; }
+  .cs-table--parent .cs-col-name { width: 18%; }
+  .cs-table--parent .cs-col-parent { width: 16%; }
+  .cs-table--parent .cs-col-pis { width: 8%; }
+  .cs-table--parent .cs-col-qty { width: 24%; }
+  .cs-table--parent .cs-col-sales { width: 20%; }
+  .cs-table--parent .cs-col-share { width: 14%; }
+  .cs-table--pis .cs-col-pi { width: 20%; }
+  .cs-table--pis .cs-col-client { width: 26%; }
+  .cs-table--pis .cs-col-item { width: 36%; }
+  .cs-table--pis .cs-col-piqty { width: 18%; }
+  .cs-qty-cell {
+    white-space: normal !important;
+  }
+  .cs-qty-line {
+    line-height: 1.35;
     white-space: nowrap;
+  }
+  .cs-share {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
   }
   .cs-name {
     border: 0;
@@ -715,28 +953,18 @@
     color: #0d6efd;
     text-decoration: underline;
   }
-  .cs-selected > td {
+  .cs-selected > td,
+  .cs-table tbody tr.cs-selected:hover td {
     background: #eef4ff;
   }
   .cs-none .cs-name {
     color: #6c757d;
     font-style: italic;
   }
-  .cs-qty {
-    display: inline-block;
-    margin: 1px 4px 1px 0;
-    padding: 1px 7px;
-    border-radius: 10px;
-    background: #f1f3f5;
-    font-size: 12px;
-    white-space: nowrap;
-  }
-  .cs-share-col {
-    width: 180px;
-  }
   .cs-bar {
-    flex: 1;
-    min-width: 60px;
+    flex: 1 1 36px;
+    min-width: 28px;
+    max-width: 56px;
     height: 6px;
     border-radius: 3px;
     background: #e9ecef;
@@ -746,8 +974,63 @@
     height: 100%;
     background: #0d6efd;
   }
+  .cs-client,
   .cs-item {
-    max-width: 360px;
+    overflow-wrap: anywhere;
+  }
+  .cs-pi-cell {
+    white-space: nowrap !important;
+  }
+  .cs-status-badge {
+    display: inline-block;
+    margin-top: 4px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+  .cs-piqty {
+    white-space: nowrap !important;
+  }
+  .cs-pi-link {
+    border: 0;
+    background: none;
+    padding: 0;
+    color: #0d6efd;
+  }
+  .cs-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 23, 42, 0.45);
+    z-index: 1080;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+  }
+  .cs-modal {
+    width: min(760px, 100%);
+    max-height: calc(100vh - 32px);
+    overflow: auto;
+    background: #fff;
+    border-radius: 10px;
+    box-shadow: 0 16px 40px rgba(15, 23, 42, 0.2);
+  }
+  .cs-modal-meta {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px 16px;
+  }
+  .cs-item {
     white-space: pre-line;
+    overflow-wrap: anywhere;
+  }
+  .cs-category {
+    margin-top: 2px;
+    color: #6c757d;
+    font-size: 12px;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 </style>

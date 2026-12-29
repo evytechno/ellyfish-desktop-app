@@ -39,4 +39,5 @@ export const API_ROUTES = {
   DISPATCH_ROUTE: `dispatch/route`,
   DISPATCH_HEADS: `dispatch/head-locations`,
   DISPATCH_BY_WO: `dispatch/work-order`,
+  MAIL: `mail`,
 };

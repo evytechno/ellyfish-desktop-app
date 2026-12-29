@@ -1,6 +1,7 @@
 <script>
   import PiItemCategorySelect from "$lib/components/PiItemCategorySelect.svelte";
   import { loadPiItemCategories, piItemCategories } from "$lib/utils/piItemCategories";
+  import { sortBankAccounts } from "$lib/utils/bankAccounts";
   import { onMount, tick } from "svelte";
   import jQuery from "jquery";
   import { authApiFetch } from "$lib/api/client";
@@ -929,7 +930,7 @@
       const cd = companies.find((c) => c.id === newInvoice?.company?.id);
       const bankList = (() => {
         if (!cd) return [];
-        if (Array.isArray(cd.bankAccounts) && cd.bankAccounts.length > 0) return cd.bankAccounts;
+        if (Array.isArray(cd.bankAccounts) && cd.bankAccounts.length > 0) return sortBankAccounts(cd.bankAccounts);
         if (cd.bankName || cd.accountNumber) return [{ label: "Primary", bankName: cd.bankName || "", accountHolderName: cd.accountHolderName || "", accountNumber: cd.accountNumber || "", ifscCode: cd.ifscCode || "", branchAddress: cd.branchAddress || "" }];
         return [];
       })();
@@ -1023,7 +1024,7 @@
   $: availableBankAccounts = (() => {
     if (!selectedCompanyData) return [];
     if (Array.isArray(selectedCompanyData.bankAccounts) && selectedCompanyData.bankAccounts.length > 0) {
-      return selectedCompanyData.bankAccounts;
+      return sortBankAccounts(selectedCompanyData.bankAccounts);
     }
     // Fall back to old single-bank fields for legacy companies
     if (selectedCompanyData.bankName || selectedCompanyData.accountNumber) {

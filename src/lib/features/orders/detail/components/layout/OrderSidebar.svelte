@@ -311,7 +311,7 @@
                     {#if visibilityMap[index]}
                       {#if oc.clientContact?.email}
                         <a
-                          href="mailto:{oc.clientContact.email}"
+                          href="/admin/mail?compose=1&to={encodeURIComponent(oc.clientContact.email)}&subject={encodeURIComponent(order?.orderNo ? `Order ${order.orderNo}` : 'Sales enquiry')}&orderId={order?.id || ''}"
                           class="order-sidebar-contact-detail"
                         >
                           <i class="ti ti-mail"></i>{oc.clientContact.email}
