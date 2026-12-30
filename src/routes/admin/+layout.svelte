@@ -25,6 +25,7 @@
   import GroupChatToast from "$lib/components/GroupChatToast.svelte";
   import QueryToast from "$lib/components/QueryToast.svelte";
   import WorkWarning from "$lib/components/WorkWarning.svelte";
+  import MailComposeHost from "$lib/components/MailComposeHost.svelte";
   import { showToast } from "$lib/stores/uiToast";
 
   let gcSocket = null;
@@ -369,6 +370,7 @@
 <InactivityWarning bind:show={showWarning} secondsLeft={warningSeconds} />
 <GroupChatToast />
 <QueryToast />
+<MailComposeHost />
 <WorkWarning bind:show={showWorkWarning} message={workWarningMessage} duration={workWarningDuration} sound={workWarningSound} />
 <main class="main-wrapper min-h-screen bg-gray-50">
   <Header />

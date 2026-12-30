@@ -1228,7 +1228,11 @@
                 </div>
               {/if}
             {:else if activeDocTab === "mail"}
-              <MailHistory path="/clients/{client.id}/history" />
+              <MailHistory
+                path="/clients/{client.id}/history"
+                subject={client.name ? `Regarding ${client.name}` : ""}
+                clientName={client.name || ""}
+              />
             {:else if activeDocTab === "visits"}
               {#if visibleVisits.length === 0}
                 <div class="text-center py-4 text-muted">

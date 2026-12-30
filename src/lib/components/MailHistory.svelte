@@ -1,7 +1,9 @@
 <script>
-  import { goto } from "$app/navigation";
+  import { onDestroy } from "svelte";
   import Swal from "sweetalert2";
   import MailHtmlFrame from "$lib/components/MailHtmlFrame.svelte";
+  import { openMailCompose } from "$lib/stores/mailCompose";
+  import { onMailLive } from "$lib/stores/mailLive";
   import { canAccess, checkAuth } from "$lib/utils/auth";
   import {
     downloadBase64File,
@@ -10,15 +12,23 @@
     mailErrorText,
     mailFetch,
     replyPrefill,
-    stashMailCompose,
   } from "$lib/utils/mailApi";
+
+  /** Time for the mail server to list a mail that was just sent. */
+  const SENT_DELAY_MS = 4000;
 
   /** Mail route that returns the history, such as "/clients/12/history". */
   export let path;
-  /** Order to link when replying from here. */
+  /** Order to link when writing from here. */
   export let orderId = null;
+  /** Subject of a new mail. */
+  export let subject = "";
+  export let clientName = "";
 
   const currentUser = checkAuth();
+  const canSend = canAccess("mail", "full", currentUser);
+  let composing = false;
+  let sentTimer;
   let history = null;
   let loading = false;
   let searching = false;
@@ -30,6 +40,17 @@
   let messageError = "";
 
   $: load(path);
+
+  const stopLive = onMailLive((event) => {
+    if (event !== "mail-sent") return;
+    clearTimeout(sentTimer);
+    sentTimer = setTimeout(refreshQuietly, SENT_DELAY_MS);
+  });
+
+  onDestroy(() => {
+    stopLive();
+    clearTimeout(sentTimer);
+  });
 
   // The same mail can come from the database first and from the mailbox a moment later.
   const rowKey = (row) => row.saveKey;
@@ -79,6 +100,18 @@
     }
   }
 
+  /** Adds a mail that was just sent, keeping the open one open. */
+  async function refreshQuietly() {
+    if (loading || searching || !history?.addresses.length) return;
+    const id = request;
+    try {
+      const live = await mailFetch(`${path}?live=1`);
+      if (id === request) history = live;
+    } catch {
+      /* Refresh shows the reason */
+    }
+  }
+
   async function toggle(row) {
     const closing = openRow && rowKey(openRow) === rowKey(row);
     message = null;
@@ -103,14 +136,22 @@
     }
   }
 
+  async function openCompose(prefill) {
+    composing = true;
+    await openMailCompose({ ...prefill, vars: { clientName } });
+    composing = false;
+  }
+
+  /** With several contacts the user picks who gets the mail. */
+  function composeNew() {
+    const contacts = history?.addresses || [];
+    openCompose({ to: contacts.length === 1 ? contacts[0] : "", contacts, subject, orderId });
+  }
+
   function reply(row) {
-    stashMailCompose(
-      replyPrefill(
-        { ...message, orderId: row.orderId || orderId },
-        { outgoing: row.direction === "out" },
-      ),
+    openCompose(
+      replyPrefill({ ...message, orderId: row.orderId || orderId }, { outgoing: row.direction === "out" }),
     );
-    goto("/admin/mail");
   }
 </script>
 
@@ -121,9 +162,16 @@
         {#if history?.addresses?.length}Mail with {history.addresses.join(", ")}{/if}
         {#if searching}<span class="d-block">Checking the mailbox for more...</span>{/if}
       </small>
-      <button type="button" class="btn btn-sm btn-outline-secondary" on:click={() => load(path)} disabled={loading || searching}>
-        <i class="ti ti-refresh me-1"></i>Refresh
-      </button>
+      <div class="d-flex flex-shrink-0 gap-2">
+        {#if canSend}
+          <button type="button" class="btn btn-sm btn-primary" on:click={composeNew} disabled={loading || composing}>
+            <i class="ti ti-pencil me-1"></i>Compose
+          </button>
+        {/if}
+        <button type="button" class="btn btn-sm btn-outline-secondary" on:click={() => load(path)} disabled={loading || searching}>
+          <i class="ti ti-refresh me-1"></i>Refresh
+        </button>
+      </div>
     </div>
     {#if searchError}
       <div class="alert alert-warning py-2">Only saved mail is shown. The mailbox could not be checked: {searchError}</div>
@@ -167,8 +215,8 @@
                       <i class="ti ti-download me-1"></i>{att.filename} ({formatBytes(att.size)})
                     </button>
                   {/each}
-                  {#if (isOwn(row) || row.savedId) && canAccess("mail", "full", currentUser)}
-                    <button type="button" class="btn btn-sm btn-primary" on:click={() => reply(row)}>Reply</button>
+                  {#if (isOwn(row) || row.savedId) && canSend}
+                    <button type="button" class="btn btn-sm btn-primary" on:click={() => reply(row)} disabled={composing}>Reply</button>
                   {/if}
                 </div>
               {/if}

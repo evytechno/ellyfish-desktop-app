@@ -316,7 +316,12 @@
     <OrderLegacyClientsTab {order} {deleteClient} canMutateOrder={canMutateOrder} isOldAssignee={isOldAssignee} />
   {/if}
   {#if activeTab === "Mail" && showMail}
-    <MailHistory path="/orders/{order.id}/history" orderId={order.id} />
+    <MailHistory
+      path="/orders/{order.id}/history"
+      orderId={order.id}
+      subject={order.pId ? `Order ${order.financialYear}/${String(order.pId).padStart(6, "0")}` : `Order #${order.id}`}
+      clientName={order.client?.name || ""}
+    />
   {/if}
   {#if activeTab === "Reminders"}
     <OrderRemindersTab

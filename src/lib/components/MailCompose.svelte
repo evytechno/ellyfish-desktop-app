@@ -7,6 +7,7 @@
   import { canUseMediaLibrary } from "$lib/utils/auth";
   import {
     base64ToFile,
+    extractEmails,
     fileToBase64,
     formatBytes,
     htmlToText,
@@ -32,6 +33,8 @@
   let compose = emptyCompose();
   let attachments = [];
   let vars = {};
+  /** Addresses offered under "To", for clients with several contacts. */
+  let contacts = [];
   let start = null;
   let normalized = false;
   let sending = false;
@@ -54,6 +57,8 @@
 
   $: attachBytes = attachments.reduce((sum, file) => sum + (file.size || 0), 0);
   $: selectedTemplate = templates.find((row) => String(row.id) === String(selectedTemplateId)) || null;
+  $: usedAddresses = extractEmails(`${compose.to}, ${compose.cc}, ${compose.bcc}`).map((email) => email.toLowerCase());
+  $: unusedContacts = contacts.filter((email) => !usedAddresses.includes(email.toLowerCase()));
   $: slotsLeft = MAX_ATTACH_FILES - attachments.length;
   $: if (!remindTouched) remind = !compose.inReplyTo && NEEDS_ANSWER.test(compose.subject);
 
@@ -90,6 +95,7 @@
     if (visible && !(await close())) return;
     compose = emptyCompose(prefill);
     vars = prefill.vars || {};
+    contacts = prefill.contacts || [];
     attachments = prefill.files || [];
     selectedTemplateId = "";
     draftStatus = "";
@@ -144,6 +150,11 @@
     if (normalized) return;
     normalized = true;
     start = { ...start, text: htmlToText(event.detail) };
+  }
+
+  function addContact(email) {
+    const to = compose.to.trim().replace(/[,;]+$/, "");
+    compose.to = to ? `${to}, ${email}` : email;
   }
 
   async function loadTemplates() {
@@ -505,6 +516,14 @@
     </div>
     <div class="mail-compose-body">
       <div class="field"><span>To</span><MailRecipientInput bind:value={compose.to} label="To" placeholder="Client name or email" /></div>
+      {#if unusedContacts.length}
+        <div class="contacts">
+          <span>Add client contact:</span>
+          {#each unusedContacts as email (email)}
+            <button type="button" on:click={() => addContact(email)}><i class="ti ti-plus"></i>{email}</button>
+          {/each}
+        </div>
+      {/if}
       <div class="field"><span>Cc</span><MailRecipientInput bind:value={compose.cc} label="Cc" placeholder="Optional" /></div>
       <div class="field"><span>Bcc</span><MailRecipientInput bind:value={compose.bcc} label="Bcc" placeholder="Optional" /></div>
       <label class="field"><span>Subject</span><input bind:value={compose.subject} maxlength="250" placeholder="Subject" /></label>
@@ -666,6 +685,26 @@
     width: 100%;
     font-size: 14px;
     background: transparent;
+  }
+  .contacts {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px 0;
+    border-bottom: 1px solid #f1f3f6;
+    color: #8b95a5;
+    font-size: 12px;
+  }
+  .contacts button {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 10px;
+    border: 1px solid #e6eaf0;
+    border-radius: 999px;
+    background: #f8f9fb;
+    color: #374151;
   }
   .template-actions {
     display: flex;
