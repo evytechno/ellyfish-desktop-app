@@ -15,7 +15,8 @@
   import { invoke } from "@tauri-apps/api/tauri";
   import { openQueryCount, loadTrainingQueryCount } from "$lib/stores/queryStore";
   import { incrementUnread } from "$lib/stores/queryUnreadCounts";
-  import { uiToasts, dismissToast } from "$lib/stores/uiToast";
+  import { uiToasts, dismissToast, showToast } from "$lib/stores/uiToast";
+  import { onMailLive } from "$lib/stores/mailLive";
   import {
     isPermissionGranted,
     requestPermission,
@@ -39,6 +40,7 @@
       } catch (_) {}
     }
 
+    stopMailLive = onMailLive(onMailEvent);
     fetchNotifications();
     fetchOpenQueryCount();
     eventSource = new EventSource(`${API_BASE_URL}/${API_ROUTES.NOTIFICATION}/sse`);
@@ -107,6 +109,34 @@
     };
   });
 
+  // Mail alerts come over the user's own mail connection. Failures and reminders also stay in the bell.
+  function onMailEvent(event, data) {
+    if (event === "mail-changed") return;
+    if (event === "mail-sent") {
+      showToast({ type: "success", message: `Mail sent to ${data.to}`, duration: 3500 });
+      return;
+    }
+    const alert = { createdAt: new Date().toISOString() };
+    if (event === "mail-new") {
+      alert.type = "mail_new";
+      alert.message =
+        data.count > 1
+          ? `${data.count} new mails${data.from ? `, latest from ${data.from}` : ""}`
+          : `${data.from || "New mail"}: ${data.subject || "(No subject)"}`;
+    } else if (event === "mail-failed") {
+      alert.type = "mail_failed";
+      alert.message = `"${data.subject}" was not sent: ${data.error}`;
+    } else {
+      alert.type = "mail_reminder";
+      alert.message = data.message;
+    }
+    if (event !== "mail-new") fetchNotifications();
+    playNotificationSound(alert.type);
+    maybeOsNotify(alert);
+    const id = addToast(alert);
+    if (event === "mail-new") setTimeout(() => removeToast(id), 8000);
+  }
+
   // Send an OS-level notification only when the window is not focused
   function maybeOsNotify(notification) {
     if (document.hasFocus()) return; // in foreground — in-app toast is enough
@@ -119,6 +149,9 @@
       sample_status: "📦 Sample Status",
       work_order_status: "🏭 Work Order Status",
       order: "📋 Order",
+      mail_new: "✉️ New Mail",
+      mail_failed: "✉️ Mail Not Sent",
+      mail_reminder: "✉️ No Reply Yet",
     };
     const title = titles[notification.type] || "🔔 Notification";
     const body = notification.message ?? "";
@@ -219,6 +252,7 @@
   function addToast(notification) {
     const id = `${Date.now()}-${Math.random()}`;
     toasts = [...toasts, { id, notification }];
+    return id;
   }
 
   function removeToast(id) {
@@ -227,6 +261,10 @@
 
   async function clickToast(toast) {
     removeToast(toast.id);
+    if (String(toast.notification.type).startsWith("mail_")) {
+      goto(`/admin/mail?folder=${toast.notification.type === "mail_failed" ? "failed" : "inbox"}`);
+      return;
+    }
     await readNotification(toast.notification.id);
     const { type, queryId, parentQueryId, order } = toast.notification;
     if (
@@ -267,6 +305,7 @@
     if (type === "sample_status") return "📦";
     if (type === "work_order_status") return "🏭";
     if (type === "order") return "📋";
+    if (type?.startsWith("mail_")) return "✉️";
     return "🔔";
   }
 
@@ -278,6 +317,9 @@
     if (type === "sample_status") return "#198754";
     if (type === "work_order_status") return "#6f42c1";
     if (type === "order") return "#0d6efd";
+    if (type === "mail_failed") return "#dc3545";
+    if (type === "mail_reminder") return "#fd7e14";
+    if (type === "mail_new") return "#0d6efd";
     return "#6c757d";
   }
 
@@ -290,6 +332,7 @@
     if (type === "sample_status") return "ti-package";
     if (type === "work_order_status") return "ti-building-factory-2";
     if (type === "order") return "ti-file-description";
+    if (type?.startsWith("mail_")) return "ti-mail";
     return "ti-bell";
   }
 
@@ -301,6 +344,9 @@
     if (type === "sample_status") return "#198754";
     if (type === "work_order_status") return "#6f42c1";
     if (type === "order") return "#0d6efd";
+    if (type === "mail_failed") return "#dc3545";
+    if (type === "mail_reminder") return "#fd7e14";
+    if (type === "mail_new") return "#0d6efd";
     return "#6c757d";
   }
 
@@ -312,6 +358,9 @@
     if (type === "sample_status") return "Sample Status";
     if (type === "work_order_status") return "Work Order Status";
     if (type === "order") return "Order";
+    if (type === "mail_new") return "New Mail";
+    if (type === "mail_failed") return "Mail Not Sent";
+    if (type === "mail_reminder") return "No Reply Yet";
     return "Notification";
   }
 
@@ -323,6 +372,8 @@
     if (type === "sample_status") return "bg-success text-white";
     if (type === "work_order_status") return "bg-dark text-white";
     if (type === "order") return "bg-primary text-white";
+    if (type === "mail_failed") return "bg-danger text-white";
+    if (type === "mail_reminder") return "bg-warning text-dark";
     return "bg-secondary text-white";
   }
 
@@ -367,8 +418,10 @@
   }
 
   let eventSource;
+  let stopMailLive = () => {};
 
   onDestroy(() => {
+    stopMailLive();
     eventSource?.close();
   });
 
@@ -456,6 +509,11 @@
                   <!-- Message -->
                   <p class="mb-1 text-wrap fs-13">
                     {notification?.message}
+                    {#if notification?.type === "mail_failed"}
+                      <a href="/admin/mail?folder=failed">Open failed mails</a>
+                    {:else if notification?.type === "mail_reminder" && notification?.order?.id}
+                      <a href="/admin/order/{notification.order.id}">Open order</a>
+                    {/if}
                   </p>
                   <div class="d-flex justify-content-between align-items-center">
                     <span class="fs-12 text-muted">

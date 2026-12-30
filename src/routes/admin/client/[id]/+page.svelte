@@ -7,7 +7,9 @@
   import { API_ROUTES } from "$lib/constants/apiRoutes";
   import Swal from "sweetalert2";
   import Loader from "$lib/components/Loader.svelte";
-  import { checkAuth } from "$lib/utils/auth";
+  import { checkAuth, canAccess } from "$lib/utils/auth";
+  import MailHistory from "$lib/components/MailHistory.svelte";
+  import { mailComposeHref } from "$lib/utils/mailApi";
   import { statusNamesStore } from "$lib/stores/statusNames";
   import { categoriesAllStore } from "$lib/stores/dataStores";
   import { get } from "svelte/store";
@@ -582,6 +584,11 @@
                       >
                         <i class="ti {copiedFieldKey === 'client-email' ? 'ti-check text-success' : 'ti-copy text-muted'}"></i>
                       </button>
+                      {#if canAccess("mail", "full", currentUser)}
+                        <a class="client-sens-btn" href={mailComposeHref({ to: client.email, clientName: client?.name || "", subject: client?.name ? `Regarding ${client.name}` : "Sales enquiry" })} title="Send mail">
+                          <i class="ti ti-mail text-muted"></i>
+                        </a>
+                      {/if}
                     </span>
                   </div>
                 {/if}
@@ -748,6 +755,11 @@
                                 >
                                   <i class="ti {copiedFieldKey === `c-${contact.id}-email` ? 'ti-check text-success' : 'ti-copy text-muted'}"></i>
                                 </button>
+                                {#if canAccess("mail", "full", currentUser)}
+                                  <a class="client-sens-btn" href={mailComposeHref({ to: contact.email, clientName: contact?.name || "", subject: contact?.name ? `Regarding ${contact.name}` : "Sales enquiry" })} title="Send mail">
+                                    <i class="ti ti-mail text-muted"></i>
+                                  </a>
+                                {/if}
                               {:else}
                                 —
                               {/if}
@@ -919,6 +931,20 @@
                   <span class="badge bg-success ms-1">{visibleVisits.length}</span>
                 </a>
               </li>
+              {#if client?.id && canAccess("mail", "view", currentUser)}
+                <li class="nav-item" role="presentation">
+                  <a
+                    href="#client-tab-mail"
+                    class="nav-link border-3"
+                    class:active={activeDocTab === "mail"}
+                    on:click|preventDefault={() => setDocTab("mail")}
+                    aria-selected={activeDocTab === "mail"}
+                    role="tab"
+                  >
+                    <i class="ti ti-mail me-1"></i>Mail
+                  </a>
+                </li>
+              {/if}
             </ul>
           </div>
 
@@ -1201,6 +1227,8 @@
                   </table>
                 </div>
               {/if}
+            {:else if activeDocTab === "mail"}
+              <MailHistory path="/clients/{client.id}/history" />
             {:else if activeDocTab === "visits"}
               {#if visibleVisits.length === 0}
                 <div class="text-center py-4 text-muted">

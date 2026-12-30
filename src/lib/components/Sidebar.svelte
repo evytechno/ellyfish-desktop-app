@@ -1,5 +1,6 @@
 <script>
   import { onMount } from "svelte";
+  import { get } from "svelte/store";
   import { afterNavigate } from "$app/navigation";
   import { page } from "$app/stores";
   import jQuery from "jquery";
@@ -9,6 +10,9 @@
   import { openQueryCount, trainingQueryCount, loadTrainingQueryCount } from "$lib/stores/queryStore";
   import { queryUnreadCounts } from "$lib/stores/queryUnreadCounts";
   import { totalGroupUnread } from "$lib/stores/groupChatStore";
+  import { mailUnreadCount, loadMailUnread } from "$lib/stores/mailUnreadStore";
+  import { connectMailLive, disconnectMailLive, mailLiveConnected, onMailLive } from "$lib/stores/mailLive";
+  import Swal from "sweetalert2";
 
   // Total unread chat messages across all assigned queries (tech only)
   $: totalAssignedUnread = Object.values($queryUnreadCounts).reduce(
@@ -32,14 +36,82 @@
     "/admin/setting",
   ];
 
+  const CRM_PATH_PREFIXES = [
+    "/admin/query",
+    "/admin/group-chat",
+    "/admin/mail",
+    "/admin/order",
+    "/admin/order-list",
+    "/admin/sample-delay-remarks",
+    "/admin/invoice",
+    "/admin/installation",
+    "/admin/client",
+    "/admin/old-inquiries",
+    "/admin/feedback",
+    "/admin/payment",
+  ];
+
   function isCommonPath(path) {
     return COMMON_PATHS.some((p) => path.startsWith(p));
   }
 
-  let commonOpen =
-    typeof localStorage !== "undefined"
-      ? localStorage.getItem("sidebarCommonOpen") !== "false"
-      : true;
+  function isCrmPath(path) {
+    if (path.startsWith("/admin/client-visit")) return false;
+    return CRM_PATH_PREFIXES.some((p) => path.startsWith(p));
+  }
+
+  function isReportsPath(path) {
+    return path.startsWith("/admin/reports");
+  }
+
+  function isSalesPath(path) {
+    return (
+      (path.startsWith("/admin/invoice") &&
+        !path.startsWith("/admin/invoice/tax")) ||
+      (path.startsWith("/admin/client") &&
+        !path.startsWith("/admin/client-visit")) ||
+      path.startsWith("/admin/old-inquiries") ||
+      path === "/admin/feedback"
+    );
+  }
+
+  function readSectionOpen(key, defaultOpen) {
+    if (typeof localStorage === "undefined") return defaultOpen;
+    const saved = localStorage.getItem(key);
+    if (saved === "true") return true;
+    if (saved === "false") return false;
+    return defaultOpen;
+  }
+
+  function syncSidebarSubmenus() {
+    const $ = jQuery;
+    $(".sidebar-menu li.submenu").each(function () {
+      const $li = $(this);
+      const hasActive = $li.find("a.active").length > 0;
+      if (hasActive) {
+        $li.children("a").addClass("subdrop");
+        $li.children("ul").show();
+      } else {
+        $li.children("a").removeClass("subdrop");
+        $li.children("ul").hide();
+      }
+    });
+  }
+
+  let crmOpen = readSectionOpen("sidebarCrmOpen", true);
+  let reportsOpen = readSectionOpen("sidebarReportsOpen", false);
+  let commonOpen = readSectionOpen("sidebarCommonOpen", false);
+
+  function toggleCrmSection() {
+    crmOpen = !crmOpen;
+    localStorage.setItem("sidebarCrmOpen", String(crmOpen));
+    setTimeout(syncSidebarSubmenus, 0);
+  }
+
+  function toggleReportsSection() {
+    reportsOpen = !reportsOpen;
+    localStorage.setItem("sidebarReportsOpen", String(reportsOpen));
+  }
 
   function toggleCommonSection() {
     commonOpen = !commonOpen;
@@ -54,10 +126,39 @@
       loadTrainingQueryCount();
     }
 
-    // Always expand COMMON when viewing a common page
-    if (isCommonPath(window.location.pathname)) {
-      commonOpen = true;
+    let mailPoll;
+    let stopMailLive = () => {};
+    const onMailUnread = (event) => {
+      const unread = event?.detail?.unread || 0;
+      Swal.fire({
+        toast: true,
+        position: "top-end",
+        icon: "info",
+        title: `${unread} unread mail`,
+        showConfirmButton: false,
+        timer: 3500,
+      });
+    };
+    if (canAccess("mail", "view", currentUser)) {
+      loadMailUnread();
+      connectMailLive();
+      stopMailLive = onMailLive((event) => {
+        if (event === "mail-new" || event === "mail-changed") loadMailUnread();
+      });
+      // Live alerts announce new mail. The timer only does so while they are disconnected.
+      let minutes = 0;
+      mailPoll = setInterval(() => {
+        minutes += 1;
+        if (!get(mailLiveConnected)) loadMailUnread({ notify: true });
+        else if (minutes % 5 === 0) loadMailUnread();
+      }, 60000);
+      window.addEventListener("mail-unread-increased", onMailUnread);
     }
+
+    const startPath = window.location.pathname;
+    if (isCrmPath(startPath)) crmOpen = true;
+    if (isReportsPath(startPath)) reportsOpen = true;
+    if (isCommonPath(startPath)) commonOpen = true;
 
     const $ = jQuery;
     const wrapper = $(".main-wrapper");
@@ -127,20 +228,17 @@
     $(document).on("mouseover", mouseOverHandler);
 
     // activate open submenu after Svelte renders conditional blocks
-    setTimeout(() => {
-      $(".sidebar-menu ul li.submenu a.active")
-        .parents("li.submenu")
-        .children("a")
-        .addClass("active subdrop")
-        .next("ul")
-        .show();
-    }, 0);
+    setTimeout(syncSidebarSubmenus, 0);
 
     if ($(window).width() > 767 && $(".theiaStickySidebar").length > 0) {
       $(".theiaStickySidebar").theiaStickySidebar({ additionalMarginTop: 30 });
     }
 
     return () => {
+      if (mailPoll) clearInterval(mailPoll);
+      stopMailLive();
+      disconnectMailLive();
+      window.removeEventListener("mail-unread-increased", onMailUnread);
       $(document).off("click", "#mobile_btn", toggleMenuHandler);
       $(document).off(
         "click",
@@ -154,28 +252,16 @@
 
   // After every navigation: sync submenu open/close state with active links
   afterNavigate(() => {
-    if (isCommonPath($page.url.pathname)) {
-      commonOpen = true;
-    }
+    const path = $page.url.pathname;
+    if (isCrmPath(path)) crmOpen = true;
+    if (isReportsPath(path)) reportsOpen = true;
+    if (isCommonPath(path)) commonOpen = true;
     const sub = currentUser?.subRole;
     if (sub === "tech" || sub === "telecaller" || sub === "tech_helper") {
       loadTrainingQueryCount();
     }
     // Wait one tick so Svelte's class:active bindings are in the DOM
-    setTimeout(() => {
-      const $ = jQuery;
-      $(".sidebar-menu li.submenu").each(function () {
-        const $li = $(this);
-        const hasActive = $li.find("a.active").length > 0;
-        if (hasActive) {
-          $li.children("a").addClass("subdrop");
-          $li.children("ul").show();
-        } else {
-          $li.children("a").removeClass("subdrop");
-          $li.children("ul").hide();
-        }
-      });
-    }, 0);
+    setTimeout(syncSidebarSubmenus, 0);
   });
 </script>
 
@@ -339,7 +425,19 @@
                     </ul>
                   </li>
 
-                  <li class="menu-title"><span>CRM</span></li>
+                  <li class="menu-title menu-title-collapse">
+                    <button
+                      type="button"
+                      class="menu-title-toggle"
+                      class:collapsed={!crmOpen}
+                      on:click={toggleCrmSection}
+                      aria-expanded={crmOpen}
+                    >
+                      <span>CRM</span>
+                      <i class="ti ti-chevron-down menu-title-chevron"></i>
+                    </button>
+                  </li>
+                  {#if crmOpen}
                   <li>
                     <ul>
                       <!-- Query menu — hidden for plain users with no subRole -->
@@ -567,6 +665,11 @@
                           class:active={currentPath.startsWith("/admin/mail")}
                         >
                           <i class="ti ti-mail"></i><span>Mail</span>
+                          {#if $mailUnreadCount > 0}
+                            <span class="open-queue-badge"
+                              >{$mailUnreadCount > 99 ? "99+" : $mailUnreadCount}</span
+                            >
+                          {/if}
                         </a>
                       </li>
                       {/if}
@@ -630,111 +733,102 @@
                           </ul>
                         </li>
                         {/if}
-                        {#if canAccess('invoices', 'view', currentUser)}
-                        <li
-                          class:active={currentPath.startsWith(
-                            "/admin/invoice",
-                          ) && !currentPath.startsWith("/admin/invoice/tax")}
-                        >
+                        {#if canAccess('invoices', 'view', currentUser) || currentUser?.role === "master" || canAccess('clients', 'view', currentUser) || ((currentUser?.role === "master" || currentUser?.role === "admin") && canAccess('old_inquiries', 'view', currentUser)) || currentUser?.role === "user" || currentUser?.role === "manager" || canAccess('feedback', 'view', currentUser)}
+                        <li class="submenu">
                           <a
-                            href="/admin/invoice"
-                            class:active={currentPath.startsWith(
-                              "/admin/invoice",
-                            ) && !currentPath.startsWith("/admin/invoice/tax")}
+                            href="#sales"
+                            class:active={isSalesPath(currentPath)}
                           >
-                            <i class="ti ti-invoice"></i><span
-                              >Invoice (PI)</span
-                            >
+                            <i class="ti ti-receipt"></i><span>Sales</span>
+                            <span class="menu-arrow"></span>
                           </a>
+                          <ul>
+                            {#if canAccess('invoices', 'view', currentUser)}
+                            <li>
+                              <a
+                                href="/admin/invoice"
+                                class:active={currentPath.startsWith(
+                                  "/admin/invoice",
+                                ) && !currentPath.startsWith("/admin/invoice/tax")}
+                              >
+                                Invoice (PI)
+                              </a>
+                            </li>
+                            {/if}
+                            {#if currentUser?.role === "master" || canAccess('clients', 'view', currentUser)}
+                            <li>
+                              <a
+                                href="/admin/client"
+                                class:active={currentPath.startsWith("/admin/client") && !currentPath.startsWith("/admin/client-visit")}
+                              >
+                                Clients
+                              </a>
+                            </li>
+                            {/if}
+                            {#if (currentUser?.role === "master" || currentUser?.role === "admin") && canAccess('old_inquiries', 'view', currentUser)}
+                            <li>
+                              <a
+                                href="/admin/old-inquiries"
+                                class:active={currentPath.startsWith("/admin/old-inquiries") && !currentPath.startsWith("/admin/old-inquiries/my")}
+                              >
+                                Old Inquiries
+                              </a>
+                            </li>
+                            {/if}
+                            {#if currentUser?.role === "user" || currentUser?.role === "manager"}
+                            <li>
+                              <a
+                                href="/admin/old-inquiries/my"
+                                class:active={currentPath.startsWith("/admin/old-inquiries/my")}
+                              >
+                                Old Inquiries
+                              </a>
+                            </li>
+                            {/if}
+                            {#if canAccess('feedback', 'view', currentUser)}
+                            <li>
+                              <a
+                                href="/admin/feedback"
+                                class:active={currentPath === "/admin/feedback"}
+                              >
+                                Feedback
+                              </a>
+                            </li>
+                            {/if}
+                          </ul>
                         </li>
                         {/if}
-                        {#if ["master", "admin", "manager"].includes(currentUser?.role) && canAccess("installation", "view", currentUser)}
-                        <li
-                          class:active={currentPath.startsWith(
-                            "/admin/installation",
-                          ) &&
-                            !currentPath.startsWith("/admin/installation-track")}
-                        >
+                        {#if ["master", "admin", "manager"].includes(currentUser?.role) && (canAccess("installation", "view", currentUser) || canAccess("installation_track", "view", currentUser))}
+                        <li class="submenu">
                           <a
-                            href="/admin/installation"
-                            class:active={currentPath.startsWith(
-                              "/admin/installation",
-                            ) &&
-                              !currentPath.startsWith(
-                                "/admin/installation-track",
-                              )}
+                            href="#installation"
+                            class:active={currentPath.startsWith("/admin/installation")}
                           >
                             <i class="ti ti-tool"></i><span>Installation</span>
+                            <span class="menu-arrow"></span>
                           </a>
-                        </li>
-                        {/if}
-                        {#if ["master", "admin", "manager"].includes(currentUser?.role) && canAccess("installation_track", "view", currentUser)}
-                        <li
-                          class:active={currentPath.startsWith(
-                            "/admin/installation-track",
-                          )}
-                        >
-                          <a
-                            href="/admin/installation-track"
-                            class:active={currentPath.startsWith(
-                              "/admin/installation-track",
-                            )}
-                          >
-                            <i class="ti ti-map-pin"></i><span
-                              >Installation track</span
-                            >
-                          </a>
-                        </li>
-                        {/if}
-                        {#if currentUser?.role === "master" || canAccess('clients', 'view', currentUser)}
-                        {#if currentUser?.role === "master"}
-                          <li
-                            class:active={currentPath.startsWith("/admin/client") && !currentPath.startsWith("/admin/client-visit")}
-                          >
-                            <a
-                              href="/admin/client"
-                              class:active={currentPath.startsWith("/admin/client") && !currentPath.startsWith("/admin/client-visit")}
-                            >
-                              <i class="ti ti-building-store"></i><span>Clients</span>
-                            </a>
-                          </li>
-                        {:else if canAccess('clients', 'view', currentUser)}
-                          <li
-                            class:active={currentPath.startsWith("/admin/client") && !currentPath.startsWith("/admin/client-visit")}
-                          >
-                            <a
-                              href="/admin/client"
-                              class:active={currentPath.startsWith("/admin/client") && !currentPath.startsWith("/admin/client-visit")}
-                            >
-                              <i class="ti ti-building-store"></i><span>Clients</span>
-                            </a>
-                          </li>
-                        {/if}
-                        {/if}
-                        {#if (currentUser?.role === 'master' || currentUser?.role === 'admin') && canAccess('old_inquiries', 'view', currentUser)}
-                        <li class:active={currentPath.startsWith("/admin/old-inquiries") && !currentPath.startsWith("/admin/old-inquiries/my")}>
-                          <a href="/admin/old-inquiries" class:active={currentPath.startsWith("/admin/old-inquiries") && !currentPath.startsWith("/admin/old-inquiries/my")}>
-                            <i class="ti ti-database-import"></i><span>Old Inquiries</span>
-                          </a>
-                        </li>
-                        {/if}
-                        {#if currentUser?.role === 'user' || currentUser?.role === 'manager'}
-                        <li class:active={currentPath.startsWith("/admin/old-inquiries/my")}>
-                          <a href="/admin/old-inquiries/my" class:active={currentPath.startsWith("/admin/old-inquiries/my")}>
-                            <i class="ti ti-database-import"></i><span>Old Inquiries</span>
-                          </a>
-                        </li>
-                        {/if}
-                        {#if canAccess('feedback', 'view', currentUser)}
-                        <li
-                          class:active={currentPath === "/admin/feedback"}
-                        >
-                          <a
-                            href="/admin/feedback"
-                            class:active={currentPath === "/admin/feedback"}
-                          >
-                            <i class="ti ti-message-star"></i><span>Feedback</span>
-                          </a>
+                          <ul>
+                            {#if canAccess("installation", "view", currentUser)}
+                            <li>
+                              <a
+                                href="/admin/installation"
+                                class:active={currentPath.startsWith("/admin/installation") && !currentPath.startsWith("/admin/installation-track")}
+                              >
+                                Queue
+                              </a>
+                            </li>
+                            {/if}
+                            {#if canAccess("installation_track", "view", currentUser)}
+                            <li>
+                              <a
+                                href="/admin/installation-track"
+                                class:active={currentPath.startsWith("/admin/installation-track")}
+                              >
+                                Track
+                              </a>
+                            </li>
+                            {/if}
+                          </ul>
                         </li>
                         {/if}
                         {#if canAccess('user_payments', 'view', currentUser)}
@@ -758,9 +852,21 @@
                       {/if}
                     </ul>
                   </li>
-                  {#if currentUser?.role === "master" || currentUser?.role === "admin"}
-                    {#if currentUser?.role === "master" || currentUser?.role === "admin" || canAccess('reports', 'view', currentUser) || canAccess('pi_sales', 'view', currentUser)}
-                    <li class="menu-title"><span>REPORTS</span></li>
+                  {/if}
+                  {#if (currentUser?.role === "master" || currentUser?.role === "admin") && (canAccess('reports', 'view', currentUser) || canAccess('pi_sales', 'view', currentUser))}
+                    <li class="menu-title menu-title-collapse">
+                      <button
+                        type="button"
+                        class="menu-title-toggle"
+                        class:collapsed={!reportsOpen}
+                        on:click={toggleReportsSection}
+                        aria-expanded={reportsOpen}
+                      >
+                        <span>REPORTS</span>
+                        <i class="ti ti-chevron-down menu-title-chevron"></i>
+                      </button>
+                    </li>
+                    {#if reportsOpen}
                     <li>
                       <ul>
                         {#if canAccess('reports', 'view', currentUser)}
@@ -1104,6 +1210,10 @@
   }
   :global(.mini-sidebar:not(.expand-menu) .sr-label),
   :global(.mini-sidebar:not(.expand-menu) .sr-glow) {
+    display: none;
+  }
+
+  :global(.mini-sidebar:not(.expand-menu) .menu-title-toggle .menu-title-chevron) {
     display: none;
   }
 

@@ -1,7 +1,11 @@
 <script>
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { page } from "$app/stores";
+  import { goto } from "$app/navigation";
   import { authApiFetch } from "$lib/api/client";
+  import { checkAuth, canAccess } from "$lib/utils/auth";
+  import { emailDocument } from "$lib/utils/emailDocument";
+  import Swal from "sweetalert2";
   import { API_ROUTES } from "$lib/constants/apiRoutes";
   import { numberToWords } from "$lib/utils/numberToWords";
   import Loader from "$lib/components/Loader.svelte";
@@ -26,6 +30,8 @@
   let modalOrder = null;
 
   let invoiceId;
+  let currentUser;
+  let emailingPi = false;
   $: invoiceId = $page.params.id;
 
   async function loadOrderForModal(orderId) {
@@ -55,7 +61,28 @@
     if (!modalOrder && invoice?.order?.id) loadOrderForModal(invoice.order.id);
   }
 
+  async function emailPi({ replaceState = false } = {}) {
+    if (!invoice || emailingPi) return;
+    emailingPi = true;
+    try {
+      await emailDocument({
+        filename: `${pageTitle}.pdf`,
+        replaceState,
+        to: invoice.billToEmail || "",
+        subject: `Proforma Invoice ${piNumber}`,
+        text: `Please find attached proforma invoice ${piNumber}.`,
+        orderId: invoice.order?.id || null,
+        vars: { clientName: invoice.billToName || "", piNo: piNumber },
+      });
+    } catch (error) {
+      Swal.fire("Unable to attach PI", error?.message || "PDF export failed", "error");
+    } finally {
+      emailingPi = false;
+    }
+  }
+
   onMount(async () => {
+    currentUser = checkAuth();
     loadingData = true;
     try {
       const data = await authApiFetch(`${API_ROUTES.ORDER_PAYMENT}/${invoiceId}`);
@@ -63,7 +90,14 @@
     } catch (err) {
       errorMessage = "Failed to load invoice data.";
     } finally {
-      setTimeout(() => { loadingData = false; }, 500);
+      setTimeout(async () => {
+        loadingData = false;
+        // Opened from the "Email PI" link on the order page
+        if (invoice && $page.url.searchParams.get("email") === "1" && canAccess("mail", "full", currentUser)) {
+          await tick();
+          emailPi({ replaceState: true });
+        }
+      }, 500);
     }
 
     try {
@@ -510,6 +544,11 @@
                       <i class="ti ti-file-plus me-1"></i>Create Tax Invoice
                     </button>
                   {/if}
+                {/if}
+                {#if canAccess("mail", "full", currentUser)}
+                  <button class="btn btn-outline-primary btn-sm" on:click={() => emailPi()} disabled={emailingPi}>
+                    <i class="ti ti-mail me-1"></i>{emailingPi ? "Preparing..." : "Email PI"}
+                  </button>
                 {/if}
                 <button class="btn btn-primary btn-sm" on:click={() => window.print()}>
                   <i class="ti ti-printer me-1"></i>Print

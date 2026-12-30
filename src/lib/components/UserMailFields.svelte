@@ -140,6 +140,7 @@
 
       <div class="mt-3">
         <small class="text-muted d-block mb-2">
+          Gmail uses an App Password, not the normal login password. Username is usually the full mailbox email.
           Leave host fields blank to use company defaults
           {#if defaults.imapHost || defaults.smtpHost}
             (IMAP {defaults.imapHost || "-"} / SMTP {defaults.smtpHost || "-"})

@@ -39,6 +39,7 @@
   let mailSmtpPort = "587";
   let mailSmtpSecure = false;
   let mailWebmailUrl = "";
+  let mailAllowInvalidTls = false;
   let showHomeMap = false;
   let homeMapDraft = { latitude: "", longitude: "" };
 
@@ -123,6 +124,7 @@
       mailSmtpPort = data?.mailSmtpPort != null ? String(data.mailSmtpPort) : "587";
       mailSmtpSecure = data?.mailSmtpSecure ?? false;
       mailWebmailUrl = data?.mailWebmailUrl || "";
+      mailAllowInvalidTls = data?.mailAllowInvalidTls ?? false;
     } catch (error) {
       errorMessage = "Failed to load setting data.";
       loading = false;
@@ -231,6 +233,7 @@
     settingPayload.append("mailSmtpPort", mailSmtpPort || "");
     settingPayload.append("mailSmtpSecure", mailSmtpSecure);
     settingPayload.append("mailWebmailUrl", mailWebmailUrl || "");
+    settingPayload.append("mailAllowInvalidTls", mailAllowInvalidTls);
 
     settingPayload.append(
       "allowedLocations",
@@ -596,6 +599,16 @@
                     <div class="col-span-3">
                       <label class="form-label" for="mailWebmailUrl">Webmail URL</label>
                       <input class="form-control" id="mailWebmailUrl" bind:value={mailWebmailUrl} placeholder="https://mail.company.com" />
+                    </div>
+                    <div class="col-span-3">
+                      <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="mailAllowInvalidTls" bind:checked={mailAllowInvalidTls} />
+                        <label class="form-check-label" for="mailAllowInvalidTls">Allow invalid IMAP certificates (only for a mail server you run yourself; mail and passwords can be intercepted)</label>
+                      </div>
+                      <small class="text-muted d-block mt-2">
+                        Gmail: IMAP imap.gmail.com:993 SSL, SMTP smtp.gmail.com:587, username = full email, password = App Password.
+                        Outlook: IMAP outlook.office365.com:993, SMTP smtp.office365.com:587. Company mail uses your host’s IMAP/SMTP values.
+                      </small>
                     </div>
                   </div>
                 </div>

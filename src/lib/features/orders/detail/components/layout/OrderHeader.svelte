@@ -1,5 +1,6 @@
 <script>
   import { statusNamesStore } from "$lib/stores/statusNames";
+  import { canAccess } from "$lib/utils/auth";
   import { orderCategoryLabel, orderAttributeRows } from "$lib/utils/orderCategory";
 
   export let order;
@@ -210,6 +211,11 @@
                 >
               {/if}
             </a>
+            {#if canAccess("mail", "full")}
+              <a href="/admin/invoice/{order.orderPayments[0].id}?email=1" class="order-header-doc-link" title="Email this PI">
+                <i class="ti ti-mail"></i> Email PI
+              </a>
+            {/if}
           {:else if ["Deal Won", "Dispatched", "Completed"].includes(order.status)}
             <button
               type="button"

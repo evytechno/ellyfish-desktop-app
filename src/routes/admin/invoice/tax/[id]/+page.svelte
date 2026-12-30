@@ -8,7 +8,11 @@
   import HtmlOrPlain from "$lib/components/HtmlOrPlain.svelte";
   import InvoiceRemarksBlock from "$lib/components/InvoiceRemarksBlock.svelte";
   import Swal from "sweetalert2";
+  import { canAccess } from "$lib/utils/auth";
+  import { emailDocument } from "$lib/utils/emailDocument";
 
+  let emailing = false;
+  let canEmail = false;
   let loadingData = true;
   let errorMessage = "";
   let invoice = null;
@@ -19,6 +23,7 @@
   $: invoiceId = $page.params.id;
 
   onMount(async () => {
+    canEmail = canAccess("mail", "full");
     loadingData = true;
     try {
       const data = await authApiFetch(`${API_ROUTES.INVOICE}/${invoiceId}`);
@@ -85,6 +90,26 @@
     invoice && displayCompany && invoice.invoiceNo
       ? `${getShortName(displayCompany.name)}_INV_${invoice.invoiceNo.toString().padStart(6, "0")}`
       : "Loading...";
+
+  async function emailInvoice() {
+    if (!invoice || emailing) return;
+    emailing = true;
+    const number = String(invoice.invoiceNo || "").padStart(6, "0");
+    try {
+      await emailDocument({
+        filename: `${pageTitle}.pdf`,
+        to: invoice.billToEmail || "",
+        subject: `Tax Invoice ${number}`,
+        text: `Please find attached tax invoice ${number}.`,
+        orderId: invoice.order?.id || null,
+        vars: { clientName: invoice.billToName || "" },
+      });
+    } catch (error) {
+      Swal.fire("Unable to attach invoice", error?.message || "PDF export failed", "error");
+    } finally {
+      emailing = false;
+    }
+  }
 
   async function lockInvoice() {
     const result = await Swal.fire({
@@ -154,11 +179,18 @@
           </nav>
         </div>
       </div>
-      {#if invoice && !invoice.isLocked}
-        <a href="/admin/invoice/tax/{invoiceId}/edit" class="btn btn-primary btn-sm no-print">
-          <i class="ti ti-edit me-1"></i>Edit Invoice
-        </a>
-      {/if}
+      <div class="d-flex gap-2">
+        {#if invoice && canEmail}
+          <button class="btn btn-outline-primary btn-sm" on:click={emailInvoice} disabled={emailing}>
+            <i class="ti ti-mail me-1"></i>{emailing ? "Preparing..." : "Email invoice"}
+          </button>
+        {/if}
+        {#if invoice && !invoice.isLocked}
+          <a href="/admin/invoice/tax/{invoiceId}/edit" class="btn btn-primary btn-sm no-print">
+            <i class="ti ti-edit me-1"></i>Edit Invoice
+          </a>
+        {/if}
+      </div>
     </div>
 
     {#if invoice}

@@ -8,6 +8,8 @@
   import OrderComponentsTab from "../tabs/OrderComponentsTab.svelte";
   import OrderFeedbackTab from "../tabs/OrderFeedbackTab.svelte";
   import OrderSampleTab from "../tabs/OrderSampleTab.svelte";
+  import MailHistory from "$lib/components/MailHistory.svelte";
+  import { canAccess } from "$lib/utils/auth";
   import { goto } from "$app/navigation";
 
   export let order;
@@ -58,6 +60,9 @@
   export let handleEditComponentCompat = async () => {};
   export let canMutateOrder = true;
   export let isOldAssignee = false;
+
+  // Previous assignees no longer see client details, so they do not see client mail either.
+  $: showMail = !!order?.id && !isOldAssignee && canAccess("mail", "view", currentUser);
 </script>
 
 <div class="card mb-3">
@@ -227,6 +232,22 @@
           </span>
         </a>
       </li>
+      {#if showMail}
+        <li class="nav-item" role="presentation">
+          <a
+            href="#tab_mail"
+            data-bs-toggle="tab"
+            class="nav-link border-3"
+            class:active={activeTab === "Mail"}
+            on:click|preventDefault={() => (activeTab = "Mail")}
+            aria-selected={activeTab === "Mail"}
+            role="tab"
+            tabindex="-1"
+          >
+            <span class="d-md-inline-block"><i class="ti ti-mail me-1"></i>Mail</span>
+          </a>
+        </li>
+      {/if}
       {#if ["Deal Won", "Dispatched", "Completed"].includes(order?.status)}
         <li class="nav-item" role="presentation">
           <a
@@ -293,6 +314,9 @@
   {/if}
   {#if activeTab === "Client"}
     <OrderLegacyClientsTab {order} {deleteClient} canMutateOrder={canMutateOrder} isOldAssignee={isOldAssignee} />
+  {/if}
+  {#if activeTab === "Mail" && showMail}
+    <MailHistory path="/orders/{order.id}/history" orderId={order.id} />
   {/if}
   {#if activeTab === "Reminders"}
     <OrderRemindersTab

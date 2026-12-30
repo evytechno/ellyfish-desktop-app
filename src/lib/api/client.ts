@@ -48,7 +48,7 @@ function isRetryable(err: any): boolean {
   return false;
 }
 
-async function requestWithRetry(config: AxiosRequestConfig): Promise<any> {
+async function requestWithRetry(config: AxiosRequestConfig & { noRetry?: boolean }): Promise<any> {
   let lastErr: any;
   for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
     try {
@@ -56,7 +56,7 @@ async function requestWithRetry(config: AxiosRequestConfig): Promise<any> {
       return await axiosInstance.request(config);
     } catch (err: any) {
       lastErr = err;
-      if (!isRetryable(err) || attempt === MAX_RETRIES) break;
+      if (config.noRetry || !isRetryable(err) || attempt === MAX_RETRIES) break;
     }
   }
   throw lastErr;
@@ -127,7 +127,7 @@ export async function apiFetch(
 
 export async function authApiFetch(
   endpoint: string,
-  options: AxiosRequestConfig = {}
+  options: AxiosRequestConfig & { noRetry?: boolean } = {}
 ) {
   let authToken = localStorage.getItem("access_token");
   const isFormData = options.data instanceof FormData;
