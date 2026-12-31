@@ -219,7 +219,7 @@
                     </span>
                     <p class="mb-0">
                       Mailbox:
-                      <strong>{mailAccount?.enabled ? (mailAccount.mailboxEmail || "Enabled") : "Not configured"}</strong>
+                      <strong>{(mailAccount?.accounts || []).filter((row) => row.enabled && row.mailboxEmail).map((row) => row.mailboxEmail).join(", ") || (mailAccount?.enabled ? (mailAccount.mailboxEmail || "Enabled") : "Not configured")}</strong>
                     </p>
                   </div>
                 {/if}

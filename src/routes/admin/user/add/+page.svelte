@@ -43,19 +43,6 @@
 
   let modulePermissions = normalizeModulePermissions(null);
   let mailFields;
-  let mailEnabled = false;
-  let mailboxEmail = "";
-  let mailDisplayName = "";
-  let mailUsername = "";
-  let mailPassword = "";
-  let mailImapHost = "";
-  let mailImapPort = "";
-  let mailImapSecure = true;
-  let mailSmtpHost = "";
-  let mailSmtpPort = "";
-  let mailSmtpSecure = false;
-  let mailSignature = "";
-  let mailWebmailUrl = "";
   let mailDefaults = {};
   let activeTab = "profile";
   $: userFormTabs = [
@@ -124,11 +111,14 @@
       return;
     }
 
-    if (currentUser?.role === "master" && mailEnabled && !mailboxEmail?.trim()) {
-      activeTab = "mailbox";
-      loading = false;
-      Swal.fire("Mailbox email required", "Enter the mailbox email, or turn mail off.", "warning");
-      return;
+    if (currentUser?.role === "master") {
+      const mailProblem = mailFields?.validate?.() || "";
+      if (mailProblem) {
+        activeTab = "mailbox";
+        loading = false;
+        Swal.fire("Mailbox", mailProblem, "warning");
+        return;
+      }
     }
 
     // Build rolePermissions from UI state
@@ -164,23 +154,8 @@
 
     try {
       const data = await authApiFetch(API_ROUTES.USER, { method: "POST", data: newUser });
-      if (currentUser?.role === "master" && mailEnabled && data?.data?.id) {
-        await authApiFetch(`${API_ROUTES.MAIL}/users/${data.data.id}`, {
-          method: "PUT",
-          data: mailFields?.payload?.() || {
-            enabled: true,
-            mailboxEmail,
-            displayName: mailDisplayName,
-            username: mailUsername || mailboxEmail,
-            password: mailPassword,
-            imapHost: mailImapHost || null,
-            imapPort: mailImapPort ? Number(mailImapPort) : null,
-            smtpHost: mailSmtpHost || null,
-            smtpPort: mailSmtpPort ? Number(mailSmtpPort) : null,
-            signature: mailSignature || null,
-            webmailUrl: mailWebmailUrl || null,
-          },
-        });
+      if (currentUser?.role === "master" && data?.data?.id) {
+        await mailFields?.saveForUser?.(data.data.id);
       }
       Swal.fire("Success!", data.message, "success");
       goto("/admin/user");
@@ -412,19 +387,6 @@
             <div class="user-tab-panel" hidden={activeTab !== "mailbox"}>
             <UserMailFields
               bind:this={mailFields}
-              bind:mailEnabled
-              bind:mailboxEmail
-              bind:mailDisplayName
-              bind:mailUsername
-              bind:mailPassword
-              bind:mailImapHost
-              bind:mailImapPort
-              bind:mailImapSecure
-              bind:mailSmtpHost
-              bind:mailSmtpPort
-              bind:mailSmtpSecure
-              bind:mailSignature
-              bind:mailWebmailUrl
               bind:defaults={mailDefaults}
             />
             </div>

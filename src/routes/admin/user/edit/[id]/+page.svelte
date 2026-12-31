@@ -51,22 +51,13 @@
   // Module permissions (master setting for admin users) — default none
   let modulePermissions = normalizeModulePermissions(null);
   let mailFields;
-  let mailEnabled = false;
-  let mailboxEmail = "";
-  let mailDisplayName = "";
-  let mailUsername = "";
-  let mailPassword = "";
-  let mailImapHost = "";
-  let mailImapPort = "";
-  let mailImapSecure = true;
-  let mailSmtpHost = "";
-  let mailSmtpPort = "";
-  let mailSmtpSecure = false;
-  let mailSignature = "";
-  let mailWebmailUrl = "";
-  let mailHasPassword = false;
   let mailDefaults = {};
-  let mailLastError = "";
+  let mailAccountData = null;
+  let mailApplied = false;
+  $: if (mailFields && mailAccountData && !mailApplied) {
+    mailFields.applyAccount(mailAccountData);
+    mailApplied = true;
+  }
   let activeTab = "profile";
   $: userFormTabs = [
     { id: "profile", label: "Profile", icon: "ti-user" },
@@ -168,22 +159,9 @@
       if (currentUser?.role === "master") {
         try {
           const mail = await authApiFetch(`${API_ROUTES.MAIL}/users/${userId}`);
-          mailFields?.applyAccount?.(mail);
-          mailEnabled = !!mail.enabled;
-          mailboxEmail = mail.mailboxEmail || "";
-          mailDisplayName = mail.displayName || "";
-          mailUsername = mail.username || "";
-          mailImapHost = mail.imapHost || "";
-          mailImapPort = mail.imapPort != null ? String(mail.imapPort) : "";
-          mailImapSecure = mail.imapSecure ?? true;
-          mailSmtpHost = mail.smtpHost || "";
-          mailSmtpPort = mail.smtpPort != null ? String(mail.smtpPort) : "";
-          mailSmtpSecure = mail.smtpSecure ?? false;
-          mailSignature = mail.signature || "";
-          mailWebmailUrl = mail.webmailUrl || "";
-          mailHasPassword = !!mail.hasPassword;
+          mailAccountData = mail;
           mailDefaults = mail.defaults || {};
-          mailLastError = mail.lastError || "";
+          mailFields?.applyAccount?.(mail);
         } catch (_) {}
       }
     } catch (error) {
@@ -269,11 +247,14 @@
       return;
     }
 
-    if (currentUser?.role === "master" && mailEnabled && !mailboxEmail?.trim()) {
-      activeTab = "mailbox";
-      loading = false;
-      Swal.fire("Mailbox email required", "Enter the mailbox email, or turn mail off.", "warning");
-      return;
+    if (currentUser?.role === "master") {
+      const mailProblem = mailFields?.validate?.() || "";
+      if (mailProblem) {
+        activeTab = "mailbox";
+        loading = false;
+        Swal.fire("Mailbox", mailProblem, "warning");
+        return;
+      }
     }
 
     // Build rolePermissions from UI state
@@ -314,22 +295,7 @@
     try {
       const data = await authApiFetch(`${API_ROUTES.USER}/${userId}`, { method: "PUT", data: updatedUser });
       if (currentUser?.role === "master") {
-        await authApiFetch(`${API_ROUTES.MAIL}/users/${userId}`, {
-          method: "PUT",
-          data: mailFields?.payload?.() || {
-            enabled: mailEnabled,
-            mailboxEmail: mailboxEmail || null,
-            displayName: mailDisplayName || null,
-            username: mailUsername || mailboxEmail || null,
-            password: mailPassword || undefined,
-            imapHost: mailImapHost || null,
-            imapPort: mailImapPort ? Number(mailImapPort) : null,
-            smtpHost: mailSmtpHost || null,
-            smtpPort: mailSmtpPort ? Number(mailSmtpPort) : null,
-            signature: mailSignature || null,
-            webmailUrl: mailWebmailUrl || null,
-          },
-        });
+        await mailFields?.saveForUser?.(userId);
       }
       Swal.fire("Success!", data.message, "success");
       goto("/admin/user");
@@ -620,22 +586,7 @@
             <UserMailFields
               bind:this={mailFields}
               userId={userId}
-              bind:mailEnabled
-              bind:mailboxEmail
-              bind:mailDisplayName
-              bind:mailUsername
-              bind:mailPassword
-              bind:mailImapHost
-              bind:mailImapPort
-              bind:mailImapSecure
-              bind:mailSmtpHost
-              bind:mailSmtpPort
-              bind:mailSmtpSecure
-              bind:mailSignature
-              bind:mailWebmailUrl
-              bind:hasPassword={mailHasPassword}
               bind:defaults={mailDefaults}
-              bind:lastError={mailLastError}
             />
             </div>
           {/if}

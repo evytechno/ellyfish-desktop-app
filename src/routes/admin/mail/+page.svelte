@@ -77,6 +77,7 @@
   let listSource = "imap";
   let mailboxUsers = [];
   let selectedMailboxUserId = null;
+  let selectedAccountId = null;
   let showMailboxModal = false;
   let mailboxSearch = "";
   let mailboxLoadToken = 0;
@@ -95,6 +96,7 @@
 
   $: isMaster = currentUser?.role === "master";
   $: viewingOtherMailbox = isMaster && selectedMailboxUserId && Number(selectedMailboxUserId) !== Number(currentUser?.id);
+  $: canSwitchMailbox = isMaster || mailboxUsers.length > 1;
   $: canSendOwn = currentUser?.role !== "admin" || canAccess("mail", "full", currentUser);
   $: canSend = canSendOwn && !viewingOtherMailbox;
   $: canMutate = canSend;
@@ -124,7 +126,17 @@
   // Drafts only open correctly from the Drafts folder, so mail is never moved into it.
   $: moveTargets = folders.filter((row) => folderKey(row) !== folder && row.special !== "drafts");
   $: selectedMailbox =
-    mailboxUsers.find((row) => Number(row.userId) === Number(selectedMailboxUserId)) || null;
+    mailboxUsers.find((row) => Number(row.id) === Number(selectedAccountId)) || null;
+  $: composeAccount = account
+    ? {
+        ...account,
+        accounts:
+          account.accounts ||
+          mailboxUsers
+            .filter((row) => Number(row.userId) === Number(currentUser?.id))
+            .map((row) => ({ ...row, configured: true })),
+      }
+    : null;
   $: filteredMailboxUsers = (mailboxUsers || []).filter((row) => {
     const q = mailboxSearch.trim().toLowerCase();
     if (!q) return true;
@@ -159,14 +171,27 @@
       account = await mailFetch("/me");
       if (currentUser?.role === "master") {
         mailboxUsers = await mailFetch("/users");
-        const ownMailbox = mailboxUsers.find((row) => Number(row.userId) === Number(currentUser.id));
-        selectedMailboxUserId = ownMailbox?.userId || mailboxUsers[0]?.userId || null;
-        if (selectedMailboxUserId) {
-          account = await mailFetch(`/users/${selectedMailboxUserId}`);
-        }
+      } else {
+        mailboxUsers = (account?.accounts || [])
+          .filter((row) => row.configured)
+          .map((row) => ({
+            id: row.id,
+            userId: row.userId,
+            name: row.displayName || currentUser?.name,
+            mailboxEmail: row.mailboxEmail,
+            displayName: row.displayName,
+          }));
       }
+      const ownMailbox =
+        mailboxUsers.find((row) => Number(row.userId) === Number(currentUser.id) && row.isDefault) ||
+        mailboxUsers.find((row) => Number(row.userId) === Number(currentUser.id)) ||
+        mailboxUsers[0] ||
+        null;
+      selectedAccountId = ownMailbox?.id || account?.id || null;
+      selectedMailboxUserId = ownMailbox?.userId || currentUser?.id || null;
+      if (selectedAccountId) account = await loadAccount(selectedAccountId);
       pageReady = true;
-      if (account?.configured && (currentUser?.role !== "master" || selectedMailboxUserId)) {
+      if (account?.configured && selectedAccountId) {
         await loadFolders();
         await loadMessages(requestedFolder() || "INBOX");
         loadOutbox();
@@ -224,8 +249,12 @@
     clearQuery();
   });
 
-  function onLiveEvent(event) {
+  function onLiveEvent(event, data) {
     if (!account?.configured || viewingOtherMailbox) return;
+    if (data?.accountId && selectedAccountId && Number(data.accountId) !== Number(selectedAccountId)) {
+      loadMailUnread();
+      return;
+    }
     if (event === "mail-sent" || event === "mail-failed") {
       loadOutbox();
       if (isOutbox || folder === "SENT" || folder === "DRAFTS") refreshQuietly();
@@ -243,10 +272,23 @@
   });
 
   function mailboxPath(path) {
-    if (currentUser?.role === "master" && selectedMailboxUserId) {
-      return `/users/${selectedMailboxUserId}${path}`;
+    if (!selectedAccountId) return path;
+    return `${path}${path.includes("?") ? "&" : "?"}accountId=${selectedAccountId}`;
+  }
+
+  async function loadAccount(accountId) {
+    const mine = await mailFetch("/me");
+    const own = (mine.accounts || []).find((row) => Number(row.id) === Number(accountId));
+    if (own) return { ...own, accounts: mine.accounts };
+    if (currentUser?.role === "master") {
+      const picked = mailboxUsers.find((row) => Number(row.id) === Number(accountId));
+      if (picked) {
+        const data = await mailFetch(`/users/${picked.userId}`);
+        const match = (data.accounts || []).find((row) => Number(row.id) === Number(accountId));
+        return match || data;
+      }
     }
-    return path;
+    return mine;
   }
 
   async function loadFolders(token = mailboxLoadToken) {
@@ -264,7 +306,7 @@
   async function loadOutbox() {
     if (!canSend) return;
     try {
-      const data = await mailFetch("/outbox");
+      const data = await mailFetch(mailboxPath("/outbox"));
       outbox = { scheduled: data.scheduled || [], failed: data.failed || [], older: data.older || [] };
     } catch {
       /* the next refresh tries again */
@@ -293,8 +335,7 @@
   /** Keeps the mailbox error at the top of the page current. */
   async function refreshAccount(token = mailboxLoadToken) {
     try {
-      const own = currentUser?.role !== "master" || !selectedMailboxUserId;
-      const next = await mailFetch(own ? "/me" : `/users/${selectedMailboxUserId}`);
+      const next = selectedAccountId ? await loadAccount(selectedAccountId) : await mailFetch("/me");
       if (token === mailboxLoadToken) account = next;
     } catch {
       /* keep the last known state */
@@ -302,10 +343,10 @@
   }
 
   async function openSelectedMailbox(token = mailboxLoadToken) {
-    if (!selectedMailboxUserId) return;
-    const userId = selectedMailboxUserId;
-    const nextAccount = await mailFetch(`/users/${userId}`);
-    if (token !== mailboxLoadToken || Number(selectedMailboxUserId) !== Number(userId)) return;
+    if (!selectedAccountId) return;
+    const accountId = selectedAccountId;
+    const nextAccount = await loadAccount(accountId);
+    if (token !== mailboxLoadToken || Number(selectedAccountId) !== Number(accountId)) return;
     account = nextAccount;
     search = "";
     errorMessage = "";
@@ -327,25 +368,28 @@
     showMailboxModal = false;
   }
 
-  async function selectMailbox(userId) {
-    const nextId = Number(userId) || null;
+  async function selectMailbox(accountId) {
+    const nextId = Number(accountId) || null;
     if (!nextId) return;
-    if (Number(nextId) === Number(selectedMailboxUserId)) {
+    if (Number(nextId) === Number(selectedAccountId)) {
       showMailboxModal = false;
       return;
     }
-    const previousId = selectedMailboxUserId;
+    const previousId = selectedAccountId;
+    const previousUserId = selectedMailboxUserId;
     const previousAccount = account;
-    const picked = mailboxUsers.find((row) => Number(row.userId) === nextId);
+    const picked = mailboxUsers.find((row) => Number(row.id) === nextId);
     if (composer?.isOpen() && !(await composer.close())) return;
-    selectedMailboxUserId = nextId;
+    selectedAccountId = nextId;
+    selectedMailboxUserId = picked?.userId || selectedMailboxUserId;
     showMailboxModal = false;
     checked = new Set();
     if (picked) {
       account = {
         ...(account || {}),
+        id: picked.id,
         configured: true,
-        displayName: picked.name,
+        displayName: picked.displayName || picked.name,
         mailboxEmail: picked.mailboxEmail,
       };
     }
@@ -360,7 +404,8 @@
       await openSelectedMailbox(token);
     } catch (error) {
       if (token !== mailboxLoadToken) return;
-      selectedMailboxUserId = previousId;
+      selectedAccountId = previousId;
+      selectedMailboxUserId = previousUserId;
       account = previousAccount;
       errorMessage = error?.data?.message || error?.message || "Failed to load mailbox.";
       loadingList = false;
@@ -381,7 +426,8 @@
       const to = dayStart(savedTo, 1);
       const dates = `${from ? `&from=${from}` : ""}${to ? `&to=${to}` : ""}`;
       const path = `/saved?page=${pageNo}&limit=${PAGE_SIZE}${q}${dates}`;
-      return isMaster && savedScope === "all" ? `${path}&scope=all` : mailboxPath(path);
+      if (isMaster && savedScope === "all") return `${path}&scope=all`;
+      return mailboxPath(path);
     }
     if (String(nextFolder).toUpperCase() === "SENT") {
       return mailboxPath(`/sent?page=${pageNo}&limit=${PAGE_SIZE}${q}`);
@@ -684,7 +730,7 @@
     working = true;
     try {
       for (let i = 0; i < uids.length; i += 500) {
-        await mailPostOnce("/messages/bulk", { folder, uids: uids.slice(i, i + 500), action, toFolder });
+        await mailPostOnce(mailboxPath("/messages/bulk"), { folder, uids: uids.slice(i, i + 500), action, toFolder });
       }
       return true;
     } catch (error) {
@@ -899,7 +945,7 @@
   async function setFlag(message, field, value) {
     if (!canSelect) return false;
     try {
-      await mailFetch(`/messages/${message.uid}/flags`, {
+      await mailFetch(mailboxPath(`/messages/${message.uid}/flags`), {
         method: "PATCH",
         data: { folder, [field]: value },
       });
@@ -1020,6 +1066,9 @@
           <h5 class="mt-3">Mailbox not configured</h5>
           <p class="text-muted mb-2">Ask master to enable your mailbox on the user form, then refresh this page.</p>
           <p class="text-muted small mb-0">Gmail needs an App Password. Company mail uses the IMAP/SMTP hosts from Settings.</p>
+          {#if canSwitchMailbox}
+            <button type="button" class="btn btn-outline-primary btn-sm mt-3" on:click={openMailboxModal}>Choose another mailbox</button>
+          {/if}
         </div>
       </div>
     {:else}
@@ -1033,7 +1082,7 @@
             </div>
           </div>
 
-          {#if isMaster}
+          {#if canSwitchMailbox}
             <div class="mail-switcher">
               <span>View mailbox</span>
               <button type="button" class="mail-switcher-btn" on:click={openMailboxModal}>
@@ -1182,7 +1231,7 @@
                     </span>
                     {#if row.savedId}
                       <small class="mail-row-info">
-                        {[row.clientName, row.orderId && `Order #${row.orderId}`, isMaster && savedScope === "all" && `${row.mailboxName}'s mailbox`].filter(Boolean).join(" · ")}
+                        {[row.clientName, row.orderId && `Order #${row.orderId}`, (isMaster && savedScope === "all") || mailboxUsers.length > 1 ? `${row.mailboxEmail || row.mailboxName}` : ""].filter(Boolean).join(" · ")}
                       </small>
                     {/if}
                     {#if row.success === false || row.status === "failed"}<span class="mail-fail">{row.error || "Failed"}</span>{/if}
@@ -1261,7 +1310,7 @@
                 {#if selected.bcc}<div class="mail-meta-line">Bcc: {selected.bcc}</div>{/if}
                 {#if selected.clientName}<div class="mail-meta-line">Client: {selected.clientName}</div>{/if}
                 {#if selected.orderId}<div class="mail-meta-line">Order: <a href="/admin/order/{selected.orderId}">#{selected.orderId}</a></div>{/if}
-                {#if selected.savedId && isMaster}<div class="mail-meta-line">Mailbox: {selected.mailboxName}</div>{/if}
+                {#if selected.savedId && (isMaster || mailboxUsers.length > 1)}<div class="mail-meta-line">Mailbox: {selected.mailboxEmail || selected.mailboxName}</div>{/if}
               </div>
             </div>
             <div class="mail-body">
@@ -1363,8 +1412,8 @@
         {#if filteredMailboxUsers.length === 0}
           <p class="mail-switch-empty">No mailboxes found.</p>
         {:else}
-          {#each filteredMailboxUsers as row (row.userId)}
-            <button type="button" class="mail-switch-row" class:is-current={Number(row.userId) === Number(selectedMailboxUserId)} on:click={() => selectMailbox(row.userId)}>
+          {#each filteredMailboxUsers as row (row.id)}
+            <button type="button" class="mail-switch-row" class:is-current={Number(row.id) === Number(selectedAccountId)} on:click={() => selectMailbox(row.id)}>
               <span class="mail-switch-name">{row.name}</span>
               <span class="mail-switch-meta">{row.mailboxEmail}</span>
             </button>
@@ -1377,7 +1426,7 @@
 
 <MailCompose
   bind:this={composer}
-  {account}
+  account={composeAccount}
   on:drafts={() => folder === "DRAFTS" && refreshQuietly()}
   on:outbox={() => (isOutbox ? refreshQuietly() : loadOutbox())}
 />

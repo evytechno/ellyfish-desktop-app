@@ -321,6 +321,7 @@
       });
     }
     return {
+      accountId: account?.id || undefined,
       to: compose.to.trim().replace(/[,;]+$/, ""),
       cc: compose.cc.trim().replace(/[,;]+$/, ""),
       bcc: compose.bcc.trim().replace(/[,;]+$/, ""),
@@ -482,7 +483,8 @@
     visible = false;
     if (uid) {
       try {
-        await mailFetch(`/messages/${uid}?folder=DRAFTS`, { method: "DELETE" });
+        const accountQuery = account?.id ? `&accountId=${account.id}` : "";
+        await mailFetch(`/messages/${uid}?folder=DRAFTS${accountQuery}`, { method: "DELETE" });
         dispatch("drafts");
       } catch (error) {
         Swal.fire("Draft not deleted", mailErrorText(error), "error");
@@ -515,6 +517,22 @@
       </button>
     </div>
     <div class="mail-compose-body">
+      {#if (account?.accounts || []).filter((row) => row.configured).length > 1}
+        <label class="field">
+          <span>From</span>
+          <select
+            value={account?.id || ""}
+            on:change={(event) => {
+              const next = (account.accounts || []).find((row) => String(row.id) === event.currentTarget.value);
+              if (next) account = { ...next, accounts: account.accounts };
+            }}
+          >
+            {#each (account.accounts || []).filter((row) => row.configured) as row (row.id)}
+              <option value={row.id}>{row.displayName || row.mailboxEmail} · {row.mailboxEmail}</option>
+            {/each}
+          </select>
+        </label>
+      {/if}
       <div class="field"><span>To</span><MailRecipientInput bind:value={compose.to} label="To" placeholder="Client name or email" /></div>
       {#if unusedContacts.length}
         <div class="contacts">

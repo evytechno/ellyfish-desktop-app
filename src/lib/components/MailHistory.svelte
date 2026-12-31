@@ -64,8 +64,11 @@
 
   function messagePath(row, suffix = "") {
     if (row.savedId) return `/saved/${row.savedId}${suffix}?${savedPage()}`;
-    const owner = isOwn(row) ? "" : `/users/${row.mailboxUserId}`;
-    return `${owner}/messages/${row.uid}${suffix}?folder=${encodeURIComponent(row.folder)}`;
+    const accountQuery = row.mailboxAccountId ? `&accountId=${row.mailboxAccountId}` : "";
+    if (isOwn(row) || currentUser?.role !== "master") {
+      return `/messages/${row.uid}${suffix}?folder=${encodeURIComponent(row.folder)}${accountQuery}`;
+    }
+    return `/users/${row.mailboxUserId}/messages/${row.uid}${suffix}?folder=${encodeURIComponent(row.folder)}${accountQuery}`;
   }
 
   /** Shows saved mail at once, then adds what is only in the mailboxes. */
@@ -191,7 +194,7 @@
             <span class="history-text">
               <strong>{row.subject || "(No subject)"}{#if row.hasAttachment}<i class="ti ti-paperclip ms-1"></i>{/if}</strong>
               <small>
-                {row.direction === "in" ? `From ${row.from}` : `To ${row.to}`}{#if !isOwn(row)} · {row.mailboxName}'s mailbox{/if}
+                {row.direction === "in" ? `From ${row.from}` : `To ${row.to}`}{#if !isOwn(row)} · {row.mailboxName}'s mailbox{:else if row.mailboxEmail} · {row.mailboxEmail}{/if}
               </small>
             </span>
             {#if row.orderId}<span class="badge bg-light text-dark">Order #{row.orderId}</span>{/if}

@@ -17,11 +17,16 @@
     opening = true;
     try {
       const current = await mailFetch("/me");
-      if (!current?.configured) {
+      const accounts = current?.accounts || [];
+      const chosen =
+        accounts.find((row) => Number(row.id) === Number(current?.id) && row.configured) ||
+        accounts.find((row) => row.configured) ||
+        current;
+      if (!chosen?.configured) {
         Swal.fire("Mailbox not set up", "Ask master to enable your mailbox on the user form. Mail is sent from your own address.", "warning");
         return;
       }
-      account = current;
+      account = { ...chosen, accounts };
       if (!MailCompose) {
         MailCompose = (await import("$lib/components/MailCompose.svelte")).default;
         await tick();
